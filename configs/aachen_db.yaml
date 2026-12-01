@@ -1,0 +1,13 @@
+# Aachen Day-Night v1.1 database images (4,324, undistorted): an unordered collection predicted in two
+# retrieval partitions of 60-image chunks; one camera per image with a fixed principal point.
+dataset: aachen_db
+root: data/aachen_db
+output: results/aachen_db
+scenes: null
+camera_model: PINHOLE
+shared_camera: false
+chunk_layout: retrieval
+chunk_size: 60
+retrieval_neighbors: 60
+auc_thresholds: [3, 10, 30]
+absolute_thresholds: [[0.5, 2], [1, 3], [2, 5]]

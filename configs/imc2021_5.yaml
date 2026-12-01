@@ -1,0 +1,8 @@
+# IMC2021 bags of 5 images from different cameras; ground truth without metric scale.
+dataset: imc2021_5
+root: data/imc2021/5
+output: results/imc2021_5
+scenes: null
+camera_model: SIMPLE_PINHOLE
+shared_camera: false
+auc_thresholds: [3, 5, 10]

@@ -1,0 +1,14 @@
+# Aachen Day-Night v1.1 sequences (gopro3, nexus4 sequences 1-8): video sequences predicted in chunks of
+# 60 frames; one camera per sequence with a fixed principal point.
+dataset: aachen_seq
+root: data/aachen_seq
+output: results/aachen_seq
+scenes: null
+camera_model: PINHOLE
+shared_camera: true
+refine_principal_point: false
+chunk_layout: sequence
+chunk_size: 60
+retrieval_neighbors: 20
+auc_thresholds: [3, 10, 30]
+absolute_thresholds: [[0.5, 2], [1, 3], [2, 5]]

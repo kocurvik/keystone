@@ -1,0 +1,25 @@
+{
+  "repository": "https://github.com/cvg/mpsfm",
+  "commit": "fa49640862391437865b2fd89ca3db3e6948b63b",
+  "source_path": "local/testsets/smerf",
+  "license": "Apache-2.0",
+  "image_ids": "Original COLMAP image IDs, not array indices",
+  "sha256": {
+    "alameda/high.yaml": "5c3bbe193dc864fe644594ca839cf32c5ef526c0eb651d22a3d036ff1a85d345",
+    "alameda/low.yaml": "9bd10024a785e0d9bab5b48a69276081a71c10db3e662f6057623821dd83cb47",
+    "alameda/medium.yaml": "e8f9b506d119369abe153ea92ed6fc6b85a1fff1c60cd7565fd311b697ad6ac3",
+    "alameda/minimal.yaml": "fded60fb0ed4884d9f16194448a7fa03093cb38d758e38794e2ca38299b7f20e",
+    "berlin/high.yaml": "7a59a3a128155edf520589773d6091aa51e8c5db10300babff570f0a152dc38d",
+    "berlin/low.yaml": "7e7cfa3f7fd993736645baaed34546d738896821ef176216cac7dd7b2a65e2bd",
+    "berlin/medium.yaml": "61e328d8683556d1d5a6345a1146fbc68e1bd407d03b1df6d01b56718a4448b1",
+    "berlin/minimal.yaml": "54b8eb10322b919686cfa8bde0ecc944513fe7b67a482fa34584027c28148f8a",
+    "london/high.yaml": "9457422b227dfc8442cb34b98c26ef0f62df980497a05a021fcf166a3fa5c9ca",
+    "london/low.yaml": "52c6852fa6d035ad02099e7d3b0b08a72cfacae97f85e6eb2d364702c9eefe0c",
+    "london/medium.yaml": "6ab111da91f6cf57bc136ecd8b40f33c2e721d76b3e11edc4c2f1fd8088ca6f9",
+    "london/minimal.yaml": "453f172136a90b34d819d8b80e520a50e63981a852cdbc6cf70be4bbc6b4610f",
+    "nyc/high.yaml": "f6b681eba8d0ad180d9b06a88e9e3b8d72d5af6b0901427bef760fd0e5b44252",
+    "nyc/low.yaml": "a8245bc5746a8fe809fe7d9388417987fa1489360dfb59a9322a7489d9b17bde",
+    "nyc/medium.yaml": "3b3b3bd88fb35019a0766a5afd91c6cc93316c43f8948138412f8f5bb16a2dc5",
+    "nyc/minimal.yaml": "02892dcf290d921cf51a8a6af47f4b87a5ada76db064e89d616f81644de5dc19"
+  }
+}

@@ -1,0 +1,14 @@
+# LaMAR HGE and LIN, iOS frames of the map sessions (images named <session>_<timestamp>.jpg): every session
+# is cut like a video, and a retrieval partition links the sessions; one camera per image size.
+dataset: lamar
+root: data/lamar
+output: results/lamar
+scenes: [HGE, LIN]
+camera_model: PINHOLE
+shared_camera: true
+refine_principal_point: false
+chunk_layout: sessions
+chunk_size: 60
+retrieval_neighbors: 60
+auc_thresholds: [3, 10, 30]
+absolute_thresholds: [[1, 2], [5, 3], [10, 5]]

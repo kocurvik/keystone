@@ -1,0 +1,9 @@
+# SMERF overlap collections of the ZipNeRF scenes, each a scene <scene>__<level>__<collection>.
+# Evaluated with the MP-SfM protocol per scene and overlap level.
+dataset: smerf
+root: data/smerf
+output: results/smerf
+scenes: null
+camera_model: PINHOLE
+shared_camera: true
+auc_thresholds: [1, 5, 20]

@@ -1,0 +1,19 @@
+# Datasets, results, model weights and job logs (folders or links to them)
+/data
+/results
+/checkpoints
+/logs
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.venv/
+.ipynb_checkpoints/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
