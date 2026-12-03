@@ -110,6 +110,25 @@ the coarse model in place of GLUEMAP's own refinement.
 and their pinhole cameras; run the model on those, and give Keystone the original images with the calibrated
 cameras: undistortion keeps the camera frame, so the poses carry over. `examples/litecalib_vggt_mu.py` does this.
 
+### Chunking
+
+When `init` is a predict function and a scene has more images than `chunk_size`, Keystone predicts
+overlapping chunks and places them in one frame by similarity transformations estimated from the cameras they
+share. Other kinds of `init` (a COLMAP model, saved cameras) are not chunked. The options are in
+`config["chunking"]`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `chunk_size` | 60 | images per call of the predict function: as many as the model fits in GPU memory |
+| `layout` | `"retrieval"` | how the chunks are formed: `"retrieval"` (unordered photos, grouped by image retrieval with MegaLoc), `"sequence"` (one video, frames in name order) or `"sessions"` (several videos, images named `<session>_<timestamp>.<ext>`) |
+
+The `video` preset sets `layout="sequence"`. To get or save the cameras before refining, call it directly:
+
+```python
+cameras = keystone.predict_in_chunks(predict, image_paths, {"chunk_size": 40, "layout": "sequence"})
+cameras.save("cameras.h5")
+```
+
 ### Matches: `keystone.Matches`
 
 ```python
