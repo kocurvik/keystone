@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import numpy as np
 import pytest
 
@@ -41,6 +43,25 @@ def test_fixed_cameras_stay_fixed():
     result = keystone.refine(cameras, matches)
     assert result.refined
     assert all(np.allclose(c.params, camera.params) for c in result.reconstruction.cameras.values())
+    assert np.median(relative_rotation_errors(poses, result.cameras.cam_from_world)) < 0.1
+
+
+@pytest.mark.parametrize("model", ["RADIAL", "SIMPLE_RADIAL", "OPENCV_FISHEYE"])
+def test_relative_pose_verification_with_free_cameras(model):
+    """Calibrated initial cameras (as from LiteCalib): verified with relative poses, then refined."""
+    matches, poses, camera = make_scene(model)
+    initial = deepcopy(camera)
+    params = np.asarray(initial.params, dtype=np.float64)
+    params[list(initial.focal_length_idxs())] *= 1.03
+    params[list(initial.extra_params_idxs())] *= 0.5
+    initial.params = params
+    cameras = keystone.Cameras(matches.image_names, cam_from_world=perturbed(poses), cameras=initial)
+    result = keystone.refine(cameras, matches, verification="relative_pose", camera_sharing="single")
+    assert result.report["verification"] == "relative_pose" and not result.report["fixed_intrinsics"]
+    assert result.report["num_verified_pairs"] == result.report["num_pairs"]
+    refined = result.reconstruction.cameras[1]
+    focal = list(camera.focal_length_idxs())
+    assert np.allclose(np.asarray(refined.params)[focal], np.asarray(camera.params)[focal], rtol=0.01)
     assert np.median(relative_rotation_errors(poses, result.cameras.cam_from_world)) < 0.1
 
 

@@ -17,6 +17,7 @@ import typing
 
 
 CAMERA_SHARING = ("image", "size", "single", "exif")
+VERIFICATION = ("auto", "fundamental", "relative_pose")
 LAYOUTS = ("retrieval", "sequence", "sessions")
 PAIRS = ("auto", "exhaustive", "retrieval", "sequence")
 
@@ -39,7 +40,10 @@ class RefinementOptions:
     num_inner_iterations: int = 5  # Iterations of the inner loop of a round.
     min_observation_change: float = 0.001  # The inner loop stops below this fraction of changed observations.
     ba_max_iterations: int = 100
-    # Verification of the matches (two-view RANSAC).
+    # Verification of the matches (two-view RANSAC): "fundamental" (a fundamental matrix), "relative_pose" (an
+    # essential matrix with the initial cameras, whether or not they are refined; for calibrated initial
+    # cameras), or "auto" (relative_pose for fixed cameras, else fundamental).
+    verification: str = "auto"
     verification_max_error: float = 4.0  # Pixels.
     min_num_inliers: int = 15  # Verified matches of a pair.
     planar_inlier_ratio: float = 0.9  # Homography over epipolar inliers, from which a pair counts as planar.
@@ -55,6 +59,8 @@ class RefinementOptions:
             raise ValueError(f"camera_sharing must be one of {', '.join(CAMERA_SHARING)}, or a list; got {sharing!r}")
         if not isinstance(sharing, (str, list, tuple)):
             raise ValueError("camera_sharing must be a string or a list")
+        if self.verification not in VERIFICATION:
+            raise ValueError(f"verification must be one of {', '.join(VERIFICATION)}; got {self.verification!r}")
         if self.camera_model is not None:
             from keystone.camera_models import check_camera_model
             check_camera_model(self.camera_model)

@@ -172,12 +172,13 @@ def build_reconstruction(cameras, matches, options, image_paths=None):
             reconstruction.add_image_with_trivial_frame(image)
         graph.add_image(image_id, len(matches.keypoints[index]))
 
-    # Verification: a fundamental matrix, or a relative pose for fixed cameras. Keypoints stay as they are for
-    # cameras without distortion and for fixed cameras that PoseLib takes directly; others are moved to the
-    # pinhole camera of the same focal length and principal point.
+    # Verification: a fundamental matrix, or a relative pose with the initial cameras. Keypoints stay as they
+    # are for cameras without distortion and, for a relative pose, for cameras that PoseLib takes directly;
+    # others are moved to the pinhole camera of the same focal length and principal point.
+    relative_pose = options.verification == "relative_pose" or (options.verification == "auto" and cameras.fixed)
     verification = {}
     for group, camera in enumerate(group_cameras):
-        if cameras.fixed and camera.model.name in POSELIB_MODELS:
+        if relative_pose and camera.model.name in POSELIB_MODELS:
             verification[group] = (None, poselib_camera(camera))
         elif not has_distortion(camera):
             verification[group] = (None, poselib_camera(pinhole_of(camera)))
@@ -190,7 +191,7 @@ def build_reconstruction(cameras, matches, options, image_paths=None):
 
     def verify(job):
         seed, (i, j) = job
-        pair_cameras = (verification[groups[i]][1], verification[groups[j]][1]) if cameras.fixed else None
+        pair_cameras = (verification[groups[i]][1], verification[groups[j]][1]) if relative_pose else None
         return verify_pair(points[i], points[j], matches.pairs[i, j], pair_cameras, seed, options)
 
     num_verified = 0
@@ -205,7 +206,7 @@ def build_reconstruction(cameras, matches, options, image_paths=None):
             num_verified += 1
     graph.finalize()
     report = dict(num_pairs=len(pairs), num_verified_pairs=num_verified, num_cameras=len(group_cameras),
-                  fixed_intrinsics=cameras.fixed)
+                  fixed_intrinsics=cameras.fixed, verification="relative_pose" if relative_pose else "fundamental")
     return reconstruction, graph, report
 
 
