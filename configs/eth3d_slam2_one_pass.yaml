@@ -1,0 +1,13 @@
+# ETH3D-SLAM with every video predicted in one pass (no chunks), refined with the matches of configs/eth3d_slam2.yaml.
+# Link those matches first; without the link, run_matching.py would match all pairs of every video instead:
+#     mkdir -p results/eth3d_slam2_one_pass
+#     ln -s ../eth3d_slam2/eth3d_slam2_matches.h5 results/eth3d_slam2_one_pass/
+dataset: eth3d_slam2
+root: data/eth3d_slam2
+output: results/eth3d_slam2_one_pass
+scenes: null
+camera_model: PINHOLE
+shared_camera: true
+chunk_layout: null
+auc_thresholds: [1, 3, 5]
+absolute_thresholds: [[0.05, 2], [0.10, 2], [0.25, 2]]

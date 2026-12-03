@@ -124,8 +124,11 @@ Pose AUC of this code, initial cameras → after Keystone, as the mean over the 
 | SMERF, high | @5° | 31.3 → 93.5 | 30.2 → 93.6 | 43.4 → 95.1 | 41.3 → 92.7 |
 | ETH3D-SLAM | @3° | 6.3 → 71.0 | – | 7.3 → 73.7 | 10.1 → 71.8 |
 | Aachen sequences | @10° | 70.7 → 82.2 | 75.8 → 88.1 | 66.0 → 85.0 | 70.6 → 85.5 |
+| Aachen DB | @10° | 34.7 → 43.7 | – | 26.2 → 36.7 | 23.8 → 30.3 |
 
-Runs differ slightly between GPUs and library versions, most at the tightest thresholds.
+Runs differ slightly between GPUs and library versions, most at the tightest thresholds. On Aachen DB the
+chunk alignment leaves some images without an initial camera (4%, 5% and 21% of them for Pi3X, DVLT and
+VGGT-Ω); the refinement registers them, and the initial scores count them as failures.
 
 <details>
 <summary>All thresholds and recall</summary>
@@ -166,8 +169,43 @@ Recall counts the cameras within the given distance of the ground truth after a 
 |  |  | + Keystone | 66.7 / 82.2 / 92.0 | 70.9 / 88.1 / 95.2 | 68.8 / 85.0 / 91.5 | 68.4 / 85.5 / 94.0 |
 | Aachen sequences | Recall@50 cm/1 m/2 m | initial | 54.8 / 61.8 / 72.0 | 59.8 / 64.9 / 72.9 | 54.7 / 61.2 / 67.4 | 60.7 / 69.8 / 77.1 |
 |  |  | + Keystone | 83.3 / 85.2 / 85.7 | 84.2 / 86.1 / 88.8 | 86.1 / 87.7 / 87.9 | 83.9 / 87.9 / 88.8 |
+| Aachen DB | AUC@3°/10°/30° | initial | 13.6 / 34.7 / 50.7 | – | 7.8 / 26.2 / 44.3 | 10.4 / 23.8 / 32.1 |
+|  |  | + Keystone | 28.6 / 43.7 / 56.9 | – | 24.0 / 36.7 / 50.8 | 21.1 / 30.3 / 36.6 |
+| Aachen DB | Recall@50 cm/1 m/2 m | initial | 8.4 / 13.0 / 18.0 | – | 9.1 / 15.2 / 20.2 | 14.6 / 27.8 / 42.0 |
+|  |  | + Keystone | 29.0 / 32.4 / 38.4 | – | 32.5 / 35.7 / 38.5 | 23.6 / 31.0 / 45.8 |
 
 </details>
+
+#### Videos in chunks or in one pass
+
+The videos above are predicted in chunks of 60 frames. Predicting each whole video in one pass instead,
+and refining with the same matches, gives:
+
+| Dataset | Metric | Model | Cameras | Chunks of 60 | One pass |
+|---|---|---|---|---|---|
+| ETH3D-SLAM | AUC@1°/3°/5° | DVLT | initial | 0.3 / 7.3 / 20.5 | 0.3 / 8.6 / 22.9 |
+|  |  |  | + Keystone | 49.2 / 73.7 / 80.9 | 49.8 / 75.4 / 82.9 |
+|  |  | VGGT-Ω | initial | 0.4 / 10.1 / 24.3 | 0.5 / 11.6 / 26.5 |
+|  |  |  | + Keystone | 48.1 / 71.8 / 79.0 | 47.5 / 73.2 / 81.4 |
+| Aachen sequences | AUC@3°/10°/30° | DVLT | initial | 32.2 / 66.0 / 85.5 | 24.0 / 47.8 / 66.1 |
+|  |  |  | + Keystone | 68.8 / 85.0 / 91.5 | 54.3 / 66.8 / 76.2 |
+|  |  | VGGT-Ω | initial | 39.9 / 70.6 / 88.0 | 28.6 / 50.8 / 67.5 |
+|  |  |  | + Keystone | 68.4 / 85.5 / 94.0 | 54.5 / 67.1 / 77.9 |
+
+One pass is about as good on ETH3D-SLAM, where most videos have fewer than 200 frames, but falls behind
+on long videos: on the Aachen videos of 203, 494 and 1,044 frames the refined AUC@3° drops by 18 to 58
+points, and on the ETH3D-SLAM videos of 400 frames or more it is lower too. Pi3X fails in one pass on
+videos of about 900 frames or more, so it has no row.
+
+The configs `eth3d_slam2_one_pass` and `aachen_seq_one_pass` run one pass. They reuse the matches of the
+chunked run, so run the chunked config first and link its matches into the one-pass folder; without the
+link, the matching would cover all pairs of every video instead:
+
+```bash
+mkdir -p results/aachen_seq_one_pass
+ln -s ../aachen_seq/aachen_seq_matches.h5 results/aachen_seq_one_pass/
+bash reproduce.sh aachen_seq_one_pass dvlt vggt_omega
+```
 
 ## Configuration
 
@@ -228,7 +266,7 @@ chunks are in `keystone/chunking.py` and `keystone/alignment.py`. The [paper](ht
 ```bibtex
 @article{aung2026keystone,
   title   = {Keystone: Proper Refinement Matters More Than Accurate SfM Initialization},
-  author  = {Sithu Aung and Viktor Kocur and Yaqing Ding and Torsten Sattler and Zuzana Kukelova},
+  author  = {Aung, Sithu and Kocur, Viktor and Ding, Yaqing and Sattler, Torsten and Kukelova, Zuzana},
   journal = {arXiv preprint arXiv:2611.39121},
   year    = {2026}
 }
@@ -237,7 +275,8 @@ chunks are in `keystone/chunking.py` and `keystone/alignment.py`. The [paper](ht
 ## License
 
 The code is released under the [MIT license](LICENSE). The models it runs have their own licenses; the
-weights of Pi3X, DVLT and VGGT-Ω are for non-commercial use only. The SMERF image collections in
+weights of [Pi3X](https://github.com/yyfz/Pi3), [DVLT](https://github.com/nv-tlabs/dvlt) and
+[VGGT-Ω](https://github.com/facebookresearch/vggt-omega) are for non-commercial use only. The SMERF image collections in
 `preprocess/smerf_collections` come from [MP-SfM](https://github.com/cvg/mpsfm) (Apache-2.0).
 
 Keystone builds on [COLMAP](https://github.com/colmap/colmap), [PoseLib](https://github.com/PoseLib/PoseLib),

@@ -1,0 +1,14 @@
+# Aachen sequences with every video predicted in one pass (no chunks), refined with the matches of
+# configs/aachen_seq.yaml. Link those matches first; without the link, run_matching.py would match all pairs:
+#     mkdir -p results/aachen_seq_one_pass
+#     ln -s ../aachen_seq/aachen_seq_matches.h5 results/aachen_seq_one_pass/
+dataset: aachen_seq
+root: data/aachen_seq
+output: results/aachen_seq_one_pass
+scenes: null
+camera_model: PINHOLE
+shared_camera: true
+refine_principal_point: false
+chunk_layout: null
+auc_thresholds: [3, 10, 30]
+absolute_thresholds: [[0.5, 2], [1, 3], [2, 5]]
