@@ -42,9 +42,8 @@ def build_config(args):
     return config.updated(updates)
 
 
-def main(argv=None, init=None):
-    """The keystone command. init: a function predicting the cameras of a list of image paths, for scripts
-    that run a feed-forward model (then --init is not needed): keystone.cli.main(init=predict)."""
+def main(argv=None):
+    """The keystone command."""
     parser = argparse.ArgumentParser(prog="keystone", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--images", type=Path, help="Folder with the images")
@@ -64,8 +63,6 @@ def main(argv=None, init=None):
     parser.add_argument("--print-config", action="store_true", help="Print the options (with --config, --preset "
                         "and the overrides applied) as YAML and exit")
     args = parser.parse_args(argv)
-    if init is not None and args.init is None:
-        args.init = init
     config = build_config(args)
     if args.print_config:
         sys.stdout.write(to_yaml(config.to_dict()))

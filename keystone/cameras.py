@@ -31,7 +31,7 @@ class Cameras:
 
     image_names: one name per image (the same names as in the Matches).
     Poses, one of (NaN for an image without a camera; the refinement registers it):
-        cam_from_world: (N, 3, 4) or (N, 4, 4) world-to-camera, as COLMAP, VGGT and VGGT-Omega give them;
+        cam_from_world: (N, 3, 4) or (N, 4, 4) world-to-camera, as COLMAP, VGGT and VGGT-mu give them;
         world_from_cam: (N, 3, 4) or (N, 4, 4) camera-to-world, as Pi3, DUSt3R and DVLT give them.
     axes: "opencv" (x right, y down, z forward; COLMAP and most models) or "opengl" (x right, y up, z back).
     Intrinsics, one of:

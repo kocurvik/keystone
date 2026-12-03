@@ -6,7 +6,7 @@ one pass, and the image pairs to match.
         return keystone.Cameras(paths, world_from_cam=poses, K=K)    # K in original image pixels
     cameras = keystone.predict_in_chunks(predict, image_paths, {"layout": "sequence", "chunk_size": 60})
 
-See examples/ for Pi3X, VGGT-Omega and DVLT.
+See examples/ for Pi3X, VGGT-mu, VGGT-Omega and DVLT.
 """
 
 import logging

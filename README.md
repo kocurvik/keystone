@@ -6,7 +6,7 @@ Sithu Aung, Viktor Kocur, Yaqing Ding, Torsten Sattler, Zuzana Kukelova
 [Paper](https://arxiv.org/abs/2611.39121) | [Project page](https://keystone-refine.github.io/)
 
 Keystone refines the cameras of a reconstruction. It takes initial poses and intrinsics from any source
-(a feed-forward model such as Pi3X, VGGT-Ω or DVLT, a calibration tool, or the COLMAP model of another
+(a feed-forward model such as Pi3X, VGGT-μ or DVLT, a calibration tool, or the COLMAP model of another
 method), matches the images, and runs rounds of triangulation and bundle adjustment. Only the cameras of the
 initialization are used, not its depth or points.
 
@@ -63,7 +63,7 @@ keystone.Cameras(image_names, cam_from_world=None, world_from_cam=None, K=None, 
 | Argument | |
 |---|---|
 | `image_names` | one name per image; the same names as in the `Matches` (file names, or paths relative to the image folder) |
-| `cam_from_world` | (N, 3, 4) or (N, 4, 4) world-to-camera poses, as COLMAP, VGGT and VGGT-Ω give them |
+| `cam_from_world` | (N, 3, 4) or (N, 4, 4) world-to-camera poses, as COLMAP, VGGT and VGGT-μ give them |
 | `world_from_cam` | camera-to-world poses instead, as Pi3, DUSt3R and DVLT give them |
 | `axes` | `"opencv"` (x right, y down, z forward; COLMAP and most models) or `"opengl"` (NeRF-style poses) |
 | `K` | (N, 3, 3) or (3, 3) intrinsics in pixels of the original images; the cameras are `PINHOLE` |
@@ -95,15 +95,20 @@ result = keystone.reconstruct("path/to/images", init=predict)
 When a scene has more images than the model takes at once (`chunking.chunk_size`, 60 by default), Keystone
 calls the function on overlapping chunks and places them in one frame (`keystone.predict_in_chunks`).
 `examples/` has such functions for [Pi3X](https://github.com/yyfz/Pi3),
-[VGGT-Ω](https://github.com/facebookresearch/vggt-omega) and [DVLT](https://github.com/nv-tlabs/dvlt),
-each a short script: `python examples/pi3x.py path/to/images path/to/output`. Install the model first (see
-the header of each file). `keystone.load_images(image_paths, num_pixels, multiple)` resizes images for a
-model and returns the transforms that bring its `K` back to original pixels.
+[VGGT-μ](https://www.davnords.com/vggt-mu), [VGGT-Ω](https://github.com/facebookresearch/vggt-omega) and
+[DVLT](https://github.com/nv-tlabs/dvlt), each a short script:
+`python examples/pi3x.py path/to/images path/to/output`. Install the model first (see the header of each
+file). The model's intrinsics are usually in the pixels of its resized input: bring them back to the
+original images (the examples show how).
+
+**From an SfM pipeline.** `examples/colmap.py` runs COLMAP (through pycolmap) and refines its model;
+`examples/gluemap.py` runs [GLUEMAP](https://github.com/colmap/gluemap) up to its global mapping and refines
+the coarse model in place of GLUEMAP's own refinement.
 
 **Distorted images.** Feed-forward models expect undistorted images. With a calibration (e.g. from
 [LiteCalib](https://github.com/kocurvik/litecalib)), `keystone.undistort_images` writes undistorted copies
 and their pinhole cameras; run the model on those, and give Keystone the original images with the calibrated
-cameras: undistortion keeps the camera frame, so the poses carry over. `examples/litecalib_pi3x.py` does this.
+cameras: undistortion keeps the camera frame, so the poses carry over. `examples/litecalib_vggt_mu.py` does this.
 
 ### Matches: `keystone.Matches`
 
