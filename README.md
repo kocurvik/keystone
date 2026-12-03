@@ -23,6 +23,173 @@ pip install keystone-refine
 The package is imported as `keystone`. The default matcher (LoMa) needs a GPU; the refinement runs on the
 CPU. For the matchers of [vismatch](https://github.com/gmberton/vismatch): `pip install keystone-refine[vismatch]`.
 
+## Python
+
+Keystone has four pieces:
+
+| | |
+|---|---|
+| `keystone.Cameras` | the initial cameras: a pose and intrinsics per image |
+| `keystone.Matches` | keypoints of every image and matches between image pairs |
+| `keystone.refine(cameras, matches, ...)` | verifies the matches, refines the cameras, returns a `Result` |
+| `keystone.Result` | the refined cameras, the COLMAP model and a report |
+
+`keystone.reconstruct` runs everything in one call: it makes the initial cameras, matches the images and
+refines.
+
+```python
+import keystone
+
+result = keystone.reconstruct("path/to/images", init="path/to/sparse/0")   # init: see "Initial cameras"
+result.write("out/sparse")                                                  # a COLMAP model
+```
+
+The same, step by step:
+
+```python
+cameras = keystone.Cameras.from_colmap("path/to/sparse/0")   # initial cameras
+matches = keystone.match_images(image_paths)                 # LoMa keypoints and matches of all pairs
+result = keystone.refine(cameras, matches, camera_model="SIMPLE_RADIAL", camera_sharing="size")
+result.write("out/sparse")
+```
+
+### Initial cameras: `keystone.Cameras`
+
+```python
+keystone.Cameras(image_names, cam_from_world=None, world_from_cam=None, K=None, cameras=None,
+                 fixed=False, axes="opencv")
+```
+
+| Argument | |
+|---|---|
+| `image_names` | one name per image; the same names as in the `Matches` (file names, or paths relative to the image folder) |
+| `cam_from_world` | (N, 3, 4) or (N, 4, 4) world-to-camera poses, as COLMAP, VGGT and VGGT-Ω give them |
+| `world_from_cam` | camera-to-world poses instead, as Pi3, DUSt3R and DVLT give them |
+| `axes` | `"opencv"` (x right, y down, z forward; COLMAP and most models) or `"opengl"` (NeRF-style poses) |
+| `K` | (N, 3, 3) or (3, 3) intrinsics in pixels of the original images; the cameras are `PINHOLE` |
+| `cameras` | instead of `K`: one `pycolmap.Camera` per image (any COLMAP model, with distortion), or one for all |
+| `fixed` | `True`: keep all intrinsics fixed (known calibration); `False`: refine them |
+
+Give one of the two pose arguments and one of `K` and `cameras`. An image with a NaN pose (or a NaN `K`, or a
+`None` camera) has no initial value: images without a pose are registered during the refinement, and unknown
+intrinsics take the median of the others.
+
+Other sources:
+
+```python
+cameras = keystone.Cameras.from_colmap("path/to/sparse/0")   # a COLMAP model (folder or pycolmap.Reconstruction)
+cameras = keystone.Cameras.load("cameras.h5")               # saved with cameras.save("cameras.h5")
+```
+
+**From a feed-forward model.** Write a function that returns the `Cameras` of a list of image paths and give
+it to `reconstruct` as `init`:
+
+```python
+def predict(image_paths):
+    world_from_cam, K = my_model(image_paths)     # K in original image pixels
+    return keystone.Cameras(image_paths, world_from_cam=world_from_cam, K=K)
+
+result = keystone.reconstruct("path/to/images", init=predict)
+```
+
+When a scene has more images than the model takes at once (`chunking.chunk_size`, 60 by default), Keystone
+calls the function on overlapping chunks and places them in one frame (`keystone.predict_in_chunks`).
+`examples/` has such functions for [Pi3X](https://github.com/yyfz/Pi3),
+[VGGT-Ω](https://github.com/facebookresearch/vggt-omega) and [DVLT](https://github.com/nv-tlabs/dvlt),
+each a short script: `python examples/pi3x.py path/to/images path/to/output`. Install the model first (see
+the header of each file). `keystone.load_images(image_paths, num_pixels, multiple)` resizes images for a
+model and returns the transforms that bring its `K` back to original pixels.
+
+**Distorted images.** Feed-forward models expect undistorted images. With a calibration (e.g. from
+[LiteCalib](https://github.com/kocurvik/litecalib)), `keystone.undistort_images` writes undistorted copies
+and their pinhole cameras; run the model on those, and give Keystone the original images with the calibrated
+cameras: undistortion keeps the camera frame, so the poses carry over. `examples/litecalib_pi3x.py` does this.
+
+### Matches: `keystone.Matches`
+
+```python
+matches = keystone.match_images(image_paths)                    # LoMa, all pairs
+matches = keystone.match_images(image_paths, pairs, matcher)    # chosen pairs, another matcher
+```
+
+`pairs` is a list of image index pairs (default: all). For large scenes `keystone.select_pairs(image_paths)`
+picks them by retrieval or by sequence order.
+
+**Another matcher** is any object with one of two interfaces:
+
+```python
+class MyMatcher:                                  # extracts once per image (like LoMa)
+    def extract(self, path):                      # -> keypoints (K, 2), and anything match() needs
+        ...
+    def match(self, features1, features2):        # -> matched keypoint indices (M, 2)
+        ...
+
+class MyPairMatcher:                              # matches pairs directly (dense matchers, vismatch)
+    def match_pair(self, path1, path2):           # -> matched coordinates (M, 2) in each image
+        ...
+```
+
+A pair matcher's coordinates are merged into keypoints per image (within `matching.merge_radius` pixels).
+`keystone.VismatchMatcher(name)` wraps the matchers of vismatch; in options, `matcher: "vismatch:<name>"`.
+
+**Your own matches:**
+
+```python
+matches = keystone.Matches(image_names, image_sizes, keypoints, pairs)
+#   image_sizes: (N, 2) height and width;  keypoints: per image (K, 2) xy;
+#   pairs: {(i, j): (M, 2) indices into keypoints[i] and keypoints[j]}
+matches = keystone.Matches.from_named({name: keypoints}, {(name1, name2): indices}, image_sizes="path/to/images")
+```
+
+Keypoints are in pixels of the original images, with (0, 0) at the top-left corner of the image (COLMAP's
+convention: the center of the top-left pixel is (0.5, 0.5)). The matches need not be verified; `refine`
+verifies them. `matches.save("matches.h5")` and `keystone.Matches.load` keep them.
+
+### Refinement: `keystone.refine`
+
+```python
+result = keystone.refine(cameras, matches, options=None, **overrides)
+```
+
+`options` is a `keystone.RefinementOptions`, a dict of its fields, or `None`; keyword arguments override
+single fields. The ones you are most likely to set:
+
+| Option | Default | |
+|---|---|---|
+| `camera_model` | that of the initial cameras | the COLMAP camera model to refine (see [Camera models](#camera-models)) |
+| `camera_sharing` | `"image"` | which images share a camera: `"image"` (each its own), `"size"` (one per image size), `"single"`, `"exif"` (one per camera body, lens and focal length), a list with a camera id per image, or a list of groups of image names or indices |
+| `refine_focal_length`, `refine_extra_params` | `True` | refine the focal lengths and the distortion (of cameras that are not fixed) |
+| `refine_principal_point` | `None` | `None`: refined for shared cameras, fixed for one camera per image |
+| `verification` | `"auto"` | `"fundamental"`, `"relative_pose"` (5-point with the initial cameras: for calibrated cameras, also when they are refined), or `"auto"` (relative pose for fixed cameras) |
+| `num_rounds` | 5 | rounds of triangulation and bundle adjustment |
+
+The rest (RANSAC and filtering thresholds, iterations, threads) are listed by `keystone --print-config`.
+
+### Result
+
+| | |
+|---|---|
+| `result.cameras` | the refined `keystone.Cameras` (with `pycolmap` cameras) |
+| `result.reconstruction` | the `pycolmap.Reconstruction`: cameras, images and 3D points |
+| `result.write(path, text=False)` | write the COLMAP model |
+| `result.refined` | `False` if no 3D points remained (too few verified matches, or initial cameras too far off); the result then holds the initial cameras |
+| `result.report` | numbers of pairs, verified pairs, points and observations, mean reprojection error, timings, implausible intrinsics, and the options used |
+
+### Options and config files
+
+`reconstruct` takes a `keystone.Config`: the options of the refinement, the matching and the chunking.
+
+```python
+config = keystone.Config.from_dict({"refinement": {"camera_model": "OPENCV"}, "chunking": {"layout": "sequence"}})
+config = keystone.Config.load("my.yaml", preset="video")    # .yaml, .toml or .json
+config.save("my.yaml")
+result = keystone.reconstruct("path/to/images", init, config)   # or the dict or the file path directly
+result = keystone.refine(cameras, matches, config.refinement)
+```
+
+Presets: `photos` (the defaults) and `video` (one camera, principal point fixed, frames chunked in name
+order). Unknown keys are errors, with the closest valid name.
+
 ## Command line
 
 ```bash
@@ -30,79 +197,21 @@ keystone --images path/to/images --init path/to/sparse/0 --output out          #
 keystone --images path/to/images --init examples/pi3x.py:predict --output out  # cameras of a feed-forward model
 ```
 
-The refined COLMAP model is written to `out/sparse`. The initial cameras (`cameras.h5`), the matches
-(`matches.h5`), the options (`config.yaml`) and a report (`report.json`) are kept in `out`; the cameras and
-matches are reused when the command runs again.
-
-`--init` is a COLMAP model of the images, a `cameras.h5` file, or `file.py:function` / `module:function`
-naming a function that returns the `keystone.Cameras` of a list of image paths. `examples/` has such
-functions for [Pi3X](https://github.com/yyfz/Pi3), [VGGT-Ω](https://github.com/facebookresearch/vggt-omega)
-and [DVLT](https://github.com/nv-tlabs/dvlt); install the model first (see the header of each file).
+`--init` is a COLMAP model, a `cameras.h5` file, or `file.py:function` / `module:function` naming a predict
+function as above. The refined COLMAP model is written to `out/sparse`; the initial cameras (`cameras.h5`),
+the matches (`matches.h5`), the options (`config.yaml`) and the report (`report.json`) are kept in `out`, and
+the cameras and matches are reused when the command runs again.
 
 | Option | Meaning |
 |---|---|
-| `--camera-model` | COLMAP camera model to refine, e.g. `PINHOLE`, `SIMPLE_RADIAL`, `OPENCV`, `OPENCV_FISHEYE` (default: that of the initial cameras) |
-| `--camera-sharing` | `image` (one camera per image, the default), `size` (one per image size), `single`, `exif` (one per camera body, lens and focal length) |
+| `--camera-model` | COLMAP camera model to refine |
+| `--camera-sharing` | `image`, `size`, `single` or `exif` |
 | `--fixed-intrinsics` | keep the intrinsics of the COLMAP model in `--init` fixed |
-| `--preset` | `photos` (default) or `video` (one camera, principal point fixed, frames chunked in name order) |
+| `--preset` | `photos` (default) or `video` |
 | `--matcher` | `loma` (default) or `vismatch:<name>` |
 | `--layout` | how more than 60 images are split into feed-forward chunks: `retrieval`, `sequence` or `sessions` |
 | `--config` | a YAML, TOML or JSON file with options; `keystone --print-config` prints all of them |
 | `--set` | any option, e.g. `--set refinement.num_rounds=3` |
-
-## Python
-
-```python
-import keystone
-
-result = keystone.reconstruct("path/to/images", init="path/to/sparse/0", config={"refinement": {"camera_model": "OPENCV"}})
-result.write("out/sparse")            # COLMAP model
-cameras = result.cameras              # keystone.Cameras: refined poses and pycolmap cameras
-reconstruction = result.reconstruction  # pycolmap.Reconstruction
-```
-
-### Initial cameras
-
-```python
-# From arrays, e.g. the output of a feed-forward model. Poses as world-to-camera (COLMAP, VGGT) ...
-cameras = keystone.Cameras(names, cam_from_world=poses, K=K)
-# ... or camera-to-world (Pi3, DUSt3R, DVLT); axes="opengl" for NeRF-style poses.
-cameras = keystone.Cameras(names, world_from_cam=poses, K=K)
-# With distortion: one pycolmap.Camera per image (or one for all); fixed=True keeps them fixed.
-cameras = keystone.Cameras(names, cam_from_world=poses, cameras=colmap_cameras, fixed=True)
-# From a COLMAP model.
-cameras = keystone.Cameras.from_colmap("path/to/sparse/0")
-```
-
-Poses are (N, 3, 4) or (N, 4, 4); `K` is (N, 3, 3) or (3, 3) in the pixels of the original images, with
-(0, 0) at the top-left corner of the image. Images with NaN poses are registered during the refinement.
-
-A model whose input is too small for all images can be run in chunks: give `reconstruct` a function of
-image paths as `init`, or call `keystone.predict_in_chunks(predict, image_paths)`. The chunks overlap and are
-placed in one frame before the refinement.
-
-### Matches
-
-LoMa is the default. Any other matcher plugs in as an object with `extract(path)` and
-`match(features1, features2)`, or with `match_pair(path1, path2)` for matchers that work on pairs:
-
-```python
-matches = keystone.match_images(image_paths, pairs, matcher=my_matcher)
-matches = keystone.Matches.from_named(keypoints, pair_matches, image_sizes="path/to/images")  # your own
-result = keystone.refine(cameras, matches, camera_model="OPENCV", camera_sharing="size")
-```
-
-Keypoints are in original pixels, with (0, 0) at the top-left corner of the image (COLMAP's convention).
-
-### Options
-
-```python
-config = keystone.Config.load("my.yaml", preset="video")   # or .toml / .json, or Config.from_dict({...})
-result = keystone.refine(cameras, matches, config.refinement)
-```
-
-Unknown keys are errors, with the closest valid name. `keystone --print-config` lists every option with its
-default.
 
 ## Camera models
 
@@ -110,13 +219,16 @@ All COLMAP camera models except `EQUIRECTANGULAR` can be refined (`keystone.CAME
 cameras are converted to the chosen model: a pinhole camera becomes the model with zero distortion, and
 fisheye models start from a fit to the initial camera over the image.
 
-`keystone.undistort_images` writes undistorted images and their pinhole cameras: useful for running a
-feed-forward model on undistorted images while matching and refining on the original ones
-(`examples/litecalib_pi3x.py`).
+**Choose a model that can describe the lens.** Feed-forward models give pinhole cameras, and by default
+Keystone keeps the model of the initial cameras. For images with strong distortion set `camera_model`:
+`SIMPLE_RADIAL` or `RADIAL` for mild lens distortion, `SIMPLE_DIVISION` or `OPENCV_FISHEYE` for fisheye
+lenses. On Zip-NeRF fisheye scenes with Pi3X cameras, refining `PINHOLE` cameras failed, while
+`SIMPLE_DIVISION` from the same pinhole start gave nearly the poses of a LiteCalib initialization. Share cameras (`camera_sharing="size"` or `"exif"`) when the images come from one
+camera: distortion is better constrained by many images.
 
 Models with tangential or thin-prism terms (`OPENCV`, `FULL_OPENCV`, `THIN_PRISM_FISHEYE`,
 `RAD_TAN_THIN_PRISM_FISHEYE`) trade these terms off against the principal point and the rotations when the
-scene constrains them weakly; keep the principal point fixed (`refine_principal_point: false`) when it is
+scene constrains them weakly; keep the principal point fixed (`refine_principal_point=False`) when it is
 known to be near the image center.
 
 ## How it works
