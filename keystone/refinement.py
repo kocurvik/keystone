@@ -4,39 +4,35 @@ The initial cameras come from any source; matches are verified once and linked i
 correspondence graph. Every round triangulates, at the current cameras, all matches that have no 3D point
 yet, and then runs COLMAP's iterative global refinement: bundle adjustment, track completion, track merging
 and outlier filtering. Points of earlier rounds are kept: each has passed the filter at the cameras of the
-round before. Images that come without an initial camera are registered against the 3D points after the
-first round.
+round before. Images that come without a pose are registered against the 3D points after the first round.
+
+The cameras can be of any COLMAP model (keystone.CAMERA_MODELS). Before verification, keypoints of cameras
+with distortion are moved to the pinhole camera of the same focal length and principal point.
 Requires pycolmap >= 4.2.
 """
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import asdict
 import logging
 import os
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 import poselib
 import pycolmap
 
-from keystone.cameras import group_cameras, read_initial_cameras
+from keystone.camera_models import (POSELIB_MODELS, convert_camera, has_distortion, pinhole_of, poselib_camera,
+                                    undistort)
+from keystone.cameras import Cameras
+from keystone.options import RefinementOptions, options as make_options
 
 
 LOGGER = logging.getLogger(__name__)
 
-NUM_ROUNDS = 5  # Rounds of triangulation and refinement.
-NUM_INNER_ITERATIONS = 5  # Iterations of the inner loop of a round.
-MIN_OBSERVATION_CHANGE = 0.001  # The inner loop stops below this fraction of changed observations.
-BA_MAX_ITERATIONS = 100
-VERIFICATION_MAX_ERROR = 4.0  # Pixels, two-view RANSAC.
-MIN_NUM_INLIERS = 15  # Verified matches of a pair.
-PLANAR_INLIER_RATIO = 0.9  # Homography inliers over epipolar inliers, from which a pair counts as planar.
-MAX_ANGLE_ERROR = 2.0  # Degrees, between a viewing ray and its triangulated point.
-MAX_REPROJECTION_ERROR = 4.0  # Pixels, for track completion, merging and filtering.
-MIN_TRIANGULATION_ANGLE = 1.5  # Degrees.
 
-
-def verify_pair(points1, points2, matches, cameras, seed):
+def verify_pair(points1, points2, matches, cameras, seed, options):
     """Inlier matches of an image pair from PoseLib RANSAC.
 
     The epipolar model is a fundamental matrix, or a relative pose when the intrinsics are known
@@ -45,77 +41,160 @@ def verify_pair(points1, points2, matches, cameras, seed):
     inliers are kept instead.
     """
     matches = matches[np.sort(np.unique(matches, axis=0, return_index=True)[1])]
-    if len(matches) < MIN_NUM_INLIERS:
+    matches = matches[np.isfinite(points1[matches[:, 0]]).all(axis=1) & np.isfinite(points2[matches[:, 1]]).all(axis=1)]
+    if len(matches) < options.min_num_inliers:
         return None
     a, b = points1[matches[:, 0]], points2[matches[:, 1]]
-    options = dict(max_epipolar_error=VERIFICATION_MAX_ERROR, max_reproj_error=VERIFICATION_MAX_ERROR,
-                   max_iterations=10000, success_prob=0.999, seed=seed)
+    ransac = dict(max_epipolar_error=options.verification_max_error, max_reproj_error=options.verification_max_error,
+                  max_iterations=10000, success_prob=0.999, seed=seed)
     if cameras is None:
-        _, info = poselib.estimate_fundamental(a, b, options, {})
+        _, info = poselib.estimate_fundamental(a, b, ransac, {})
     else:
-        _, info = poselib.estimate_relative_pose(a, b, *cameras, options, {})
+        _, info = poselib.estimate_relative_pose(a, b, *cameras, ransac, {})
     inliers = np.asarray(info["inliers"], dtype=bool)
-    _, info = poselib.estimate_homography(a, b, dict(options, max_iterations=256), {})
+    _, info = poselib.estimate_homography(a, b, dict(ransac, max_iterations=256), {})
     planar = np.asarray(info["inliers"], dtype=bool)
-    if len(planar) and planar.sum() >= PLANAR_INLIER_RATIO * inliers.sum():
+    if len(planar) and planar.sum() >= options.planar_inlier_ratio * inliers.sum():
         inliers = planar
-    if len(inliers) == 0 or inliers.sum() < MIN_NUM_INLIERS:
+    if len(inliers) == 0 or inliers.sum() < options.min_num_inliers:
         return None
     return matches[inliers]
 
 
-def build_reconstruction(predictions, matches, camera_model, shared_camera):
+def default_num_threads():
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def exif_key(path, size):
+    """Camera make, model and focal length from the EXIF of an image, with its size."""
+    from PIL import ExifTags, Image
+    with Image.open(path) as image:
+        exif = image.getexif()
+        details = exif.get_ifd(ExifTags.IFD.Exif)
+    return (exif.get(ExifTags.Base.Make), exif.get(ExifTags.Base.Model),
+            str(details.get(ExifTags.Base.FocalLength)), tuple(size))
+
+
+def sharing_groups(sharing, image_names, sizes, image_paths=None):
+    """Camera index per image from the camera_sharing option (see RefinementOptions)."""
+    count = len(image_names)
+    if sharing == "image":
+        return np.arange(count)
+    if sharing == "size":
+        return np.unique(sizes, axis=0, return_inverse=True)[1].reshape(-1)
+    if sharing == "single":
+        return np.zeros(count, dtype=np.int64)
+    if sharing == "exif":
+        if image_paths is None:
+            raise ValueError("camera_sharing 'exif' needs the image files: pass images to refine()")
+        keys = [exif_key(path, size) for path, size in zip(image_paths, sizes)]
+        return np.unique([str(key) for key in keys], return_inverse=True)[1].reshape(-1)
+    sharing = list(sharing)
+    index = {name: row for row, name in enumerate(image_names)}
+
+    def row(item):
+        if isinstance(item, str):
+            if item not in index:
+                raise ValueError(f"Unknown image {item!r} in camera_sharing")
+            return index[item]
+        if not 0 <= int(item) < count:
+            raise ValueError(f"Image index {item} in camera_sharing out of range")
+        return int(item)
+
+    if all(isinstance(item, (list, tuple)) for item in sharing):  # Groups of images.
+        groups = np.full(count, -1)
+        for number, group in enumerate(sharing):
+            for item in group:
+                if groups[row(item)] >= 0:
+                    raise ValueError(f"Image {item!r} is in two groups of camera_sharing")
+                groups[row(item)] = number
+        alone = groups < 0
+        groups[alone] = len(sharing) + np.arange(alone.sum())
+        return np.unique(groups, return_inverse=True)[1].reshape(-1)
+    if len(sharing) != count:
+        raise ValueError(f"camera_sharing as a list of camera ids needs one id per image ({count}), got {len(sharing)}")
+    return np.unique([str(item) for item in sharing], return_inverse=True)[1].reshape(-1)
+
+
+def initial_cameras(cameras, sizes, groups, camera_model):
+    """The pycolmap camera of every group.
+
+    The cameras of a group are converted to the camera model (default: theirs) and start at the median of
+    their parameters; fixed cameras shared by several images keep the parameters of the first image.
+    """
+    per_image = cameras.colmap_cameras(sizes)
+    result = []
+    for group in range(groups.max() + 1):
+        members = np.flatnonzero(groups == group)
+        if len({tuple(sizes[index]) for index in members}) > 1:
+            raise ValueError("Images of different sizes share a camera: use camera_sharing 'size' or 'exif'")
+        models = {per_image[index].model.name for index in members}
+        model = camera_model or (next(iter(models)) if len(models) == 1 else None)
+        if model is None:
+            raise ValueError(f"Shared cameras of different models {sorted(models)}: set camera_model")
+        first = deepcopy(per_image[members[0]])
+        if cameras.fixed:
+            if any(not np.allclose(per_image[index].params, first.params) for index in members):
+                LOGGER.warning("Camera %d: the fixed cameras of the images that share it differ; keeping the first",
+                               group + 1)
+        elif len(models) == 1:  # The median in the input model, then converted (as the paper code).
+            first.params = np.median([per_image[index].params for index in members], axis=0)
+        else:
+            converted = [convert_camera(per_image[index], model) for index in members]
+            first = deepcopy(converted[0])
+            first.params = np.median([c.params for c in converted], axis=0)
+        result.append(convert_camera(first, model))
+    return result
+
+
+def build_reconstruction(cameras, matches, options, image_paths=None):
     """Cameras at their initial poses, and the correspondence graph of the verified matches.
 
-    Images without an initial pose are added unregistered, with the median initial intrinsics.
+    Images without an initial pose are added unregistered. Returns the reconstruction, the graph and a report.
     """
-    names = tuple(matches["image_names"].asstr()[:])
-    sizes = np.asarray(matches["original_image_sizes"])
-    calibrated = "input_intrinsics" in predictions
-    poses, intrinsics = read_initial_cameras(predictions, names)
-    groups, params = group_cameras(intrinsics, sizes, shared_camera and not calibrated)
-    if camera_model != "PINHOLE":  # One focal length: f, cx, cy.
-        params = np.column_stack((params[:, :2].mean(axis=1), params[:, 2:]))
-    if camera_model == "RADIAL":  # f, cx, cy, k1, k2; predicted cameras start without distortion.
-        distortion = np.zeros((len(params), 2))
-        if calibrated:
-            rows = {name: row for row, name in enumerate(predictions["image_names"].asstr()[:])}
-            known = np.asarray(predictions["input_distortion"])[[rows[name] for name in names]]
-            distortion[groups] = known
-        params = np.column_stack((params, distortion))
+    names, sizes = matches.image_names, matches.image_sizes
+    cameras = cameras.select(names)
+    groups = sharing_groups(options.camera_sharing, names, sizes, image_paths or matches.image_paths)
+    group_cameras = initial_cameras(cameras, sizes, groups, options.camera_model)
 
     reconstruction = pycolmap.Reconstruction()
     graph = pycolmap.CorrespondenceGraph()
-    keypoints = {}
     for index, name in enumerate(names):
         image_id, camera_id = index + 1, int(groups[index]) + 1
         if camera_id not in reconstruction.cameras:
-            height, width = map(int, sizes[index])
-            reconstruction.add_camera_with_trivial_rig(pycolmap.Camera(
-                camera_id=camera_id, model=camera_model, width=width, height=height,
-                params=params[groups[index]], has_prior_focal_length=True))
-        keypoints[index] = np.asarray(matches[f"features/{index}/feats"], dtype=np.float64)
-        image = pycolmap.Image(name=name, image_id=image_id, camera_id=camera_id, keypoints=keypoints[index])
-        if np.isfinite(poses[index]).all():
-            reconstruction.add_image_with_trivial_frame(image, pycolmap.Rigid3d(poses[index, :3]).inverse())
+            camera = deepcopy(group_cameras[groups[index]])
+            camera.camera_id, camera.has_prior_focal_length = camera_id, True
+            reconstruction.add_camera_with_trivial_rig(camera)
+        image = pycolmap.Image(name=name, image_id=image_id, camera_id=camera_id, keypoints=matches.keypoints[index])
+        if np.isfinite(cameras.cam_from_world[index]).all():
+            reconstruction.add_image_with_trivial_frame(image, pycolmap.Rigid3d(cameras.cam_from_world[index]))
         else:
             reconstruction.add_image_with_trivial_frame(image)
-        graph.add_image(image_id, len(keypoints[index]))
+        graph.add_image(image_id, len(matches.keypoints[index]))
 
-    def poselib_camera(index):
-        camera = reconstruction.cameras[int(groups[index]) + 1]
-        return dict(model=camera.model.name, width=camera.width, height=camera.height, params=list(camera.params))
+    # Verification: a fundamental matrix, or a relative pose for fixed cameras. Keypoints stay as they are for
+    # cameras without distortion and for fixed cameras that PoseLib takes directly; others are moved to the
+    # pinhole camera of the same focal length and principal point.
+    verification = {}
+    for group, camera in enumerate(group_cameras):
+        if cameras.fixed and camera.model.name in POSELIB_MODELS:
+            verification[group] = (None, poselib_camera(camera))
+        elif not has_distortion(camera):
+            verification[group] = (None, poselib_camera(pinhole_of(camera)))
+        else:
+            verification[group] = (camera, poselib_camera(pinhole_of(camera)))
+    points = [points if verification[groups[index]][0] is None else undistort(verification[groups[index]][0], points)
+              for index, points in enumerate(matches.keypoints)]
 
-    pairs = sorted(tuple(map(int, pair.attrs["image_indices"])) for pair in matches["matches"].values())
+    pairs = list(matches.pairs)
 
     def verify(job):
         seed, (i, j) = job
-        pair_matches = matches[f"matches/{i}_{j}/matches"][:].astype(np.int64)
-        cameras = (poselib_camera(i), poselib_camera(j)) if calibrated else None
-        return verify_pair(keypoints[i], keypoints[j], pair_matches, cameras, seed)
+        pair_cameras = (verification[groups[i]][1], verification[groups[j]][1]) if cameras.fixed else None
+        return verify_pair(points[i], points[j], matches.pairs[i, j], pair_cameras, seed, options)
 
     num_verified = 0
-    with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as executor:  # PoseLib releases the GIL.
+    with ThreadPoolExecutor(options.num_threads or default_num_threads()) as executor:  # PoseLib releases the GIL.
         for (i, j), inliers in zip(pairs, executor.map(verify, enumerate(pairs))):
             if inliers is None:
                 continue
@@ -125,7 +204,9 @@ def build_reconstruction(predictions, matches, camera_model, shared_camera):
             graph.add_two_view_geometry(i + 1, j + 1, geometry)
             num_verified += 1
     graph.finalize()
-    return reconstruction, graph, dict(num_pairs=len(pairs), num_verified_pairs=num_verified)
+    report = dict(num_pairs=len(pairs), num_verified_pairs=num_verified, num_cameras=len(group_cameras),
+                  fixed_intrinsics=cameras.fixed)
+    return reconstruction, graph, report
 
 
 def connected_components(graph):
@@ -200,7 +281,7 @@ def copy_component(reconstruction, model, image_ids):
         reconstruction.add_point3D(point.xyz, point.track, point.color)
 
 
-def refine_shared_intrinsics(reconstruction, graph, components, ba_options):
+def refine_shared_intrinsics(reconstruction, graph, components, ba_options, options):
     """One bundle adjustment over all components, for cameras that several components share.
 
     Two poses per component stay fixed to keep its frame and scale.
@@ -214,7 +295,7 @@ def refine_shared_intrinsics(reconstruction, graph, components, ba_options):
             ba_config.set_constant_rig_from_world_pose(reconstruction.images[image_id].frame_id)
     pycolmap.create_default_bundle_adjuster(ba_options, ba_config, reconstruction).solve()
     pycolmap.ObservationManager(reconstruction, graph).filter_all_points3D(
-        MAX_REPROJECTION_ERROR, MIN_TRIANGULATION_ANGLE)
+        options.max_reprojection_error, options.min_triangulation_angle)
 
 
 def register_images(mapper, mapper_options, tri_options):
@@ -235,35 +316,41 @@ def register_images(mapper, mapper_options, tri_options):
             return count
 
 
-def refine(reconstruction, graph, refine_intrinsics, refine_principal_point):
-    """Refine all cameras in place over NUM_ROUNDS rounds. Returns whether any 3D points remain.
+def run_rounds(reconstruction, graph, options, fixed=False):
+    """Refine all cameras in place over options.num_rounds rounds. Returns whether any 3D points remain.
 
-    Images without a camera are registered at the end of the first round.
+    Images without a camera are registered at the end of the first round. fixed: keep all intrinsics.
     """
+    focal = options.refine_focal_length and not fixed
+    principal = options.refine_principal_point and not fixed
+    extra = options.refine_extra_params and not fixed
+
     tri_options = pycolmap.IncrementalTriangulatorOptions()
-    tri_options.create_max_angle_error = tri_options.continue_max_angle_error = MAX_ANGLE_ERROR
-    tri_options.merge_max_reproj_error = tri_options.complete_max_reproj_error = MAX_REPROJECTION_ERROR
-    tri_options.min_angle = MIN_TRIANGULATION_ANGLE
+    tri_options.create_max_angle_error = tri_options.continue_max_angle_error = options.max_angle_error
+    tri_options.merge_max_reproj_error = tri_options.complete_max_reproj_error = options.max_reprojection_error
+    tri_options.min_angle = options.min_triangulation_angle
     tri_options.ignore_two_view_tracks = False  # Points seen in only two images are kept.
     tri_options.random_seed = 0
     mapper_options = pycolmap.IncrementalMapperOptions()
-    mapper_options.filter_max_reproj_error = MAX_REPROJECTION_ERROR
-    mapper_options.filter_min_tri_angle = MIN_TRIANGULATION_ANGLE
-    mapper_options.abs_pose_refine_focal_length = mapper_options.abs_pose_refine_extra_params = refine_intrinsics
+    mapper_options.filter_max_reproj_error = options.max_reprojection_error
+    mapper_options.filter_min_tri_angle = options.min_triangulation_angle
+    mapper_options.abs_pose_refine_focal_length = focal
+    mapper_options.abs_pose_refine_extra_params = extra
     mapper_options.random_seed = 0
     ba_options = pycolmap.BundleAdjustmentOptions()
-    ba_options.refine_focal_length = ba_options.refine_extra_params = refine_intrinsics  # Focal length, k1, k2.
-    ba_options.refine_principal_point = refine_principal_point
+    ba_options.refine_focal_length = focal
+    ba_options.refine_extra_params = extra  # The distortion parameters of the camera model.
+    ba_options.refine_principal_point = principal
     ba_options.refine_sensor_from_rig = False
     ba_options.print_summary = False
     ba_options.ceres.loss_function_type = pycolmap.LossFunctionType.SOFT_L1
-    ba_options.ceres.solver_options.max_num_iterations = BA_MAX_ITERATIONS
+    ba_options.ceres.solver_options.max_num_iterations = options.ba_max_iterations
     ba_options.ceres.solver_options.function_tolerance = 1e-6
 
     components = connected_components(graph)
     component_cameras = [{reconstruction.images[image_id].camera_id for image_id in ids} for ids in components]
-    shared = refine_intrinsics and any(a & b for index, a in enumerate(component_cameras)
-                                       for b in component_cameras[index + 1:])
+    shared = (focal or principal or extra) and any(a & b for index, a in enumerate(component_cameras)
+                                                   for b in component_cameras[index + 1:])
     component_ba_options = deepcopy(ba_options)
     if shared:  # A camera shared by several components is refined once per round, over all of them.
         component_ba_options.refine_focal_length = component_ba_options.refine_extra_params = False
@@ -271,7 +358,7 @@ def refine(reconstruction, graph, refine_intrinsics, refine_principal_point):
 
     num_missing = len(reconstruction.images) - reconstruction.num_reg_images()
     num_added = 0
-    for round_index in range(NUM_ROUNDS):
+    for round_index in range(options.num_rounds):
         for image_ids in components:
             if not image_ids & set(reconstruction.reg_image_ids()):
                 continue  # No camera to start from.
@@ -282,7 +369,8 @@ def refine(reconstruction, graph, refine_intrinsics, refine_principal_point):
                 mapper.triangulate_image(tri_options, image_id)
             if model.num_points3D():
                 mapper.iterative_global_refinement(
-                    max_num_refinements=NUM_INNER_ITERATIONS, max_refinement_change=MIN_OBSERVATION_CHANGE,
+                    max_num_refinements=options.num_inner_iterations,
+                    max_refinement_change=options.min_observation_change,
                     options=mapper_options, ba_options=component_ba_options, tri_options=tri_options,
                     normalize_reconstruction=False)
                 if round_index == 0 and num_missing:
@@ -291,40 +379,94 @@ def refine(reconstruction, graph, refine_intrinsics, refine_principal_point):
             if model is not reconstruction:
                 copy_component(reconstruction, model, image_ids)
         if shared:
-            refine_shared_intrinsics(reconstruction, graph, components, ba_options)
+            refine_shared_intrinsics(reconstruction, graph, components, ba_options, options)
         if round_index == 0 and num_missing:
             LOGGER.info("Registered %d of %d images without an initial camera", num_added, num_missing)
-        LOGGER.info("Round %d/%d: %d points, %d observations", round_index + 1, NUM_ROUNDS,
+        LOGGER.info("Round %d/%d: %d points, %d observations", round_index + 1, options.num_rounds,
                     reconstruction.num_points3D(), reconstruction.compute_num_observations())
     return reconstruction.num_points3D() > 0
 
 
-def refine_scene(predictions, matches, camera_model="PINHOLE", shared_camera=False, refine_principal_point=None):
-    """Refine the cameras of a scene.
+class Result:
+    """The refined scene: a pycolmap.Reconstruction (cameras, images, 3D points) and a short report."""
 
-    predictions, matches: the scene's groups of the feed-forward and matching result files.
-    shared_camera: one camera per image size instead of one per image.
-    refine_principal_point: by default, refined for a shared camera and fixed for separate cameras.
-    Known intrinsics stay fixed.
-    Returns the pycolmap reconstruction and a short report. If no 3D points remain (too few verified
-    matches, or initial cameras too far off to triangulate), the initial cameras are returned and the
-    report says refined: false.
+    def __init__(self, reconstruction, report, image_names):
+        self.reconstruction = reconstruction
+        self.report = report
+        self.image_names = tuple(image_names)
+
+    def __repr__(self):
+        r = self.report
+        return (f"Result({self.reconstruction.num_reg_images()} of {len(self.image_names)} images, "
+                f"{r['num_points']} points, {r['mean_reprojection_error']:.2f} px"
+                f"{'' if r['refined'] else ', not refined'})")
+
+    @property
+    def refined(self):
+        """False if no 3D points remained and the reconstruction holds the initial cameras."""
+        return self.report["refined"]
+
+    @property
+    def cameras(self):
+        """The refined Cameras, in the order of image_names (no pose where an image has none)."""
+        count = len(self.image_names)
+        poses, cameras = np.full((count, 3, 4), np.nan), [None] * count
+        for index, name in enumerate(self.image_names):
+            image = self.reconstruction.find_image_with_name(name)
+            if image is None:
+                continue
+            cameras[index] = deepcopy(self.reconstruction.cameras[image.camera_id])
+            if image.has_pose:
+                poses[index] = image.cam_from_world().matrix()
+        return Cameras(self.image_names, cam_from_world=poses, cameras=cameras)
+
+    def write(self, path, text=False):
+        """Write the COLMAP model to a folder (binary, or text files)."""
+        Path(path).mkdir(parents=True, exist_ok=True)
+        (self.reconstruction.write_text if text else self.reconstruction.write_binary)(str(path))
+
+
+def refine(cameras, matches, options=None, images=None, **overrides):
+    """Refine the cameras of a scene with Keystone.
+
+    cameras: the initial Cameras (any source; images without a pose are registered).
+    matches: the Matches of the images (any matcher; verified here).
+    options: RefinementOptions, a dict of them, or None for the defaults; keyword arguments override them,
+        e.g. refine(cameras, matches, camera_model="OPENCV", camera_sharing="size").
+    images: the image files (a folder, or paths in the order of matches.image_names), for camera_sharing
+        "exif" when the matches do not know them.
+    Returns a Result. If no 3D points remain (too few verified matches, or initial cameras too far off to
+    triangulate), it holds the initial cameras and result.refined is False.
     """
+    options = make_options(RefinementOptions, options, **overrides)
+    if not isinstance(cameras, Cameras):
+        raise TypeError("cameras must be keystone.Cameras")
+    image_paths = None
+    if images is not None:
+        image_paths = [Path(images) / name for name in matches.image_names] if isinstance(images, (str, Path)) \
+            else [Path(path) for path in images]
+    if options.refine_principal_point is None:
+        options.refine_principal_point = options.camera_sharing != "image"
+
+    if not cameras.select(matches.image_names).registered.any():
+        raise ValueError("None of the images has an initial pose")
     start = perf_counter()
-    calibrated = "input_intrinsics" in predictions
-    if refine_principal_point is None:
-        refine_principal_point = shared_camera
-    reconstruction, graph, report = build_reconstruction(predictions, matches, camera_model, shared_camera)
+    reconstruction, graph, report = build_reconstruction(cameras, matches, options, image_paths)
     report["verification_seconds"] = perf_counter() - start
     start = perf_counter()
     initial = deepcopy(reconstruction)
-    report["refined"] = refine(reconstruction, graph, refine_intrinsics=not calibrated,
-                               refine_principal_point=refine_principal_point and not calibrated)
+    report["refined"] = run_rounds(reconstruction, graph, options, cameras.fixed)
     if not report["refined"]:
         LOGGER.warning("No 3D points left after the refinement: keeping the initial cameras")
         reconstruction = initial
     reconstruction.update_point_3d_errors()
+    bogus = [camera_id for camera_id, camera in reconstruction.cameras.items()
+             if camera.has_bogus_params(0.1, 10.0, 1.0)]
+    if bogus:
+        LOGGER.warning("Implausible intrinsics after the refinement (cameras %s)", bogus)
     report.update(refinement_seconds=perf_counter() - start, num_points=reconstruction.num_points3D(),
+                  num_registered_images=reconstruction.num_reg_images(),
                   num_observations=reconstruction.compute_num_observations(),
-                  mean_reprojection_error=reconstruction.compute_mean_reprojection_error())
-    return reconstruction, report
+                  mean_reprojection_error=reconstruction.compute_mean_reprojection_error(),
+                  implausible_cameras=bogus, options=asdict(options))
+    return Result(reconstruction, report, matches.image_names)

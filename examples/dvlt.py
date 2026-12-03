@@ -1,4 +1,12 @@
-"""DVLT (https://huggingface.co/nvidia/dvlt)."""
+"""DVLT (https://huggingface.co/nvidia/dvlt) as the initialization of Keystone.
+
+    pip install git+https://github.com/nv-tlabs/dvlt.git --no-deps
+    pip install accelerate hydra-core omegaconf pydantic open3d plotly
+    python examples/dvlt.py --images path/to/images --output out
+    keystone --images path/to/images --init examples/dvlt.py:predict --output out
+
+The weights download on first use; they are for non-commercial use only.
+"""
 
 from accelerate import Accelerator
 import numpy as np
@@ -10,6 +18,9 @@ from dvlt.common.amp import force_fp32
 from dvlt.common.rays import rays_to_pose
 from dvlt.model.dvlt.model import DVLT as DVLTModel
 from dvlt.util.preprocess import preprocess_images
+
+import keystone
+import keystone.cli
 
 
 class CameraModel(DVLTModel):
@@ -49,7 +60,8 @@ class DVLT:
         self.model.setup_test(self.accelerator)
 
     @torch.inference_mode()
-    def predict(self, image_paths):
+    def __call__(self, image_paths):
+        """keystone.Cameras of the images."""
         frames = []
         for path in image_paths:
             with Image.open(path) as image:
@@ -57,7 +69,21 @@ class DVLT:
         batch = preprocess_images(frames, img_size=504, patch_size=14, device=self.accelerator.device)
         with self.accelerator.autocast():
             poses, intrinsics = self.model.predict(batch, self.accelerator)
-        camera_to_world = np.repeat(np.eye(4)[None], len(frames), axis=0)
-        camera_to_world[:, :3] = poses[0][:, :3].float().cpu().numpy()
         sizes = [(frame.height, frame.width) for frame in frames]
-        return camera_to_world, intrinsics[0].float().cpu().numpy(), image_transforms(sizes)
+        K = np.linalg.solve(image_transforms(sizes), intrinsics[0].float().cpu().numpy())  # To original pixels.
+        # DVLT: camera-to-world, OpenCV axes.
+        return keystone.Cameras(image_paths, world_from_cam=poses[0][:, :3].float().cpu().numpy(), K=K)
+
+
+MODEL = None
+
+
+def predict(image_paths):
+    """DVLT cameras of a list of images, for keystone --init examples/dvlt.py:predict."""
+    global MODEL
+    MODEL = MODEL or DVLT()
+    return MODEL(image_paths)
+
+
+if __name__ == "__main__":
+    keystone.cli.main(init=predict)  # The options of the keystone command, with DVLT as --init.

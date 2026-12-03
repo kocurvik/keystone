@@ -1,30 +1,57 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "keystone"
-version = "0.1.0"
-description = "Keystone: refinement of feed-forward reconstructions by triangulation and bundle adjustment"
+name = "keystone-refine"
+dynamic = ["version"]
+description = "Keystone: refinement of camera reconstructions from any initialization by triangulation and bundle adjustment"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+authors = [
+    {name = "Sithu Aung"},
+    {name = "Viktor Kocur"},
+    {name = "Yaqing Ding"},
+    {name = "Torsten Sattler"},
+    {name = "Zuzana Kukelova"},
+]
+keywords = ["structure from motion", "bundle adjustment", "camera calibration", "3D reconstruction", "COLMAP"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
 dependencies = [
     "numpy>=2.0",
-    "h5py",
     "scipy",
+    "h5py",
     "pillow",
     "PyYAML",
+    "opencv-python",
     "pycolmap>=4.2",
     "poselib>=2.0.5",
-    # Matching and feed-forward models (torch and the model packages: see README.md).
-    "lomatch @ git+https://github.com/davnords/LoMa.git",
-    "accelerate",
+    "torch",
+    "torchvision>=0.23",
+    "lomatch>=1.2",
 ]
+
+[project.optional-dependencies]
+vismatch = ["vismatch"]
+test = ["pytest"]
+
+[project.scripts]
+keystone = "keystone.cli:main"
 
 [project.urls]
 Homepage = "https://keystone-refine.github.io/"
 Paper = "https://arxiv.org/abs/2611.39121"
+Repository = "https://github.com/sithu31296/keystone"
+
+[tool.setuptools.dynamic]
+version = {attr = "keystone.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["keystone*"]

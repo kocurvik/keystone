@@ -10,13 +10,12 @@ import logging
 import math
 
 import numpy as np
+import pycolmap
 from scipy.optimize import least_squares
 from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import spsolve
 from scipy.spatial.transform import Rotation
-
-from keystone.metrics import aligned_errors, fit_similarity
 
 
 LOGGER = logging.getLogger(__name__)
@@ -31,6 +30,41 @@ ROTATION_SIGMA, SCALE_SIGMA, TRANSLATION_SIGMA = 2.0, 0.1, 0.1
 MAX_RESIDUAL = 3.0  # Links above this many sigmas (or robust spreads of all residuals) are dropped.
 NUM_REWEIGHTINGS = 20  # Per rotation, scale and translation solve.
 NUM_JOINT_REWEIGHTINGS = 5
+
+
+def fit_similarity(target, source):
+    """Sim(3) (scale, rotation, translation) from source to target camera-to-world poses of the same images,
+    or None if degenerate.
+
+    The rotation fits the camera centers and the orientations together; scale and translation follow
+    from the centers.
+    """
+    source_centers, target_centers = source[:, :3, 3], target[:, :3, 3]
+    source_mean, target_mean = source_centers.mean(axis=0), target_centers.mean(axis=0)
+    source_centers, target_centers = source_centers - source_mean, target_centers - target_mean
+    if (len(source_centers) < 3 or np.linalg.matrix_rank(source_centers) < 2
+            or np.linalg.matrix_rank(target_centers) < 2):
+        return None
+    orientations = sum(pycolmap.Rigid3d(a[:3]).rotation.matrix() @ pycolmap.Rigid3d(b[:3]).rotation.matrix().T
+                       for a, b in zip(target, source)) / len(source_centers)
+    spread = np.sqrt(np.mean(np.sum(source_centers**2, axis=1)) * np.mean(np.sum(target_centers**2, axis=1)))
+    u, _, vt = np.linalg.svd(target_centers.T @ source_centers / len(source_centers) / spread + orientations)
+    signs = np.ones(3)
+    signs[-1] = np.linalg.det(u @ vt)
+    rotation = (u * signs) @ vt
+    scale = float(np.sum(target_centers * (source_centers @ rotation.T)) / np.sum(source_centers**2))
+    if not np.isfinite(scale) or scale <= 0:
+        return None
+    return scale, rotation, target_mean - scale * rotation @ source_mean
+
+
+def aligned_errors(target, source, similarity):
+    """Position (target units) and rotation (degrees) errors of the source poses after the similarity."""
+    scale, rotation, translation = similarity
+    position = np.linalg.norm(scale * (source[:, :3, 3] @ rotation.T) + translation - target[:, :3, 3], axis=1)
+    relative = np.einsum("nji,jk,nkl->nil", target[:, :3, :3], rotation, source[:, :3, :3])
+    cosine = np.clip((np.trace(relative, axis1=1, axis2=2) - 1) / 2, -1, 1)
+    return position, np.rad2deg(np.arccos(cosine))
 
 
 def align_cameras(source, target):
