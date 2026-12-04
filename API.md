@@ -259,6 +259,7 @@ are converted to the type of the option. `keystone --print-config` prints all op
 | `min_observation_change` | `0.001` | the inner loop stops below this fraction of changed observations |
 | `ba_max_iterations` | `100` | iterations of one bundle adjustment |
 | `ba_function_tolerance` | `1e-6` | bundle adjustment stops when an iteration lowers the cost by less than this fraction; `1e-4` or `1e-3` is several times faster with nearly the same result |
+| `ba_precision` | `"float64"` | GPU backend: precision of the linear system bundle adjustment solves, `"float64"` or `"float32"` (faster per iteration; the variables and the cost stay `float64`). Not yet tested on large scenes, where it should matter most; at tight `ba_function_tolerance` float32 can reject the last steps. The CPU backend always uses `float64` |
 | `verification` | `"auto"` | `"fundamental"`, `"relative_pose"` (5-point with the initial cameras: for calibrated cameras, also when they are refined), or `"auto"` (relative pose for fixed cameras) |
 | `verification_max_error` | `4.0` | RANSAC threshold of the verification, in pixels |
 | `min_num_inliers` | `15` | verified matches a pair needs |

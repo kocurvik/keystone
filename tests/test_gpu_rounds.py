@@ -59,6 +59,19 @@ def test_the_seed_changes_little(monkeypatch):
     assert abs(errors[0] - errors[1]) < 0.02, errors
 
 
+def test_float32_bundle_adjustment():
+    reference, reference_error = refine(backend="gpu")
+    result, error = refine(backend="gpu", ba_precision="float32")
+    assert result.report["options"]["ba_precision"] == "float32"
+    assert error < 0.1 and abs(error - reference_error) < 0.02, (reference_error, error)
+    assert abs(result.report["num_points"] / reference.report["num_points"] - 1) < 0.02
+
+
+def test_unknown_precision():
+    with pytest.raises(ValueError, match="ba_precision"):
+        keystone_sfm.RefinementOptions(ba_precision="float16")
+
+
 def test_unknown_backend():
     with pytest.raises(ValueError, match="backend"):
         keystone_sfm.RefinementOptions(backend="tpu")

@@ -525,7 +525,8 @@ class State:
                           self.xy[kp])
         adjusted, _ = bundle_adjust(problem, refine_params=self.refine, loss_scale=1.0,
                                     max_iterations=self.options.ba_max_iterations,
-                                    tolerance=self.options.ba_function_tolerance)
+                                    tolerance=self.options.ba_function_tolerance,
+                                    dtype=getattr(torch, self.options.ba_precision))
         self.R, self.t, self.params, self.X = adjusted.R, adjusted.t, adjusted.params, adjusted.X
 
     def write(self):

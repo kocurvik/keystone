@@ -19,6 +19,7 @@ import typing
 CAMERA_SHARING = ("image", "size", "single", "exif")
 VERIFICATION = ("auto", "fundamental", "relative_pose")
 BACKENDS = ("auto", "cpu", "gpu")
+PRECISIONS = ("float64", "float32")
 LAYOUTS = ("retrieval", "sequence", "sessions")
 PAIRS = ("auto", "exhaustive", "retrieval", "sequence")
 
@@ -52,6 +53,9 @@ class RefinementOptions:
     # Bundle adjustment stops when an iteration lowers the cost by less than this fraction. Looser (1e-4,
     # 1e-3) is several times faster: the iterations it saves barely change the cost.
     ba_function_tolerance: float = 1e-6
+    # GPU backend: precision of the linear system bundle adjustment solves, "float64" or "float32" (faster per
+    # iteration; the variables and the cost stay float64). The CPU backend (Ceres) is always float64.
+    ba_precision: str = "float64"
     # Verification of the matches (two-view RANSAC): "fundamental" (a fundamental matrix), "relative_pose" (an
     # essential matrix with the initial cameras, whether or not they are refined; for calibrated initial
     # cameras), or "auto" (relative_pose for fixed cameras, else fundamental).
@@ -73,6 +77,8 @@ class RefinementOptions:
             raise ValueError("camera_sharing must be a string or a list")
         if self.verification not in VERIFICATION:
             raise ValueError(f"verification must be one of {', '.join(VERIFICATION)}; got {self.verification!r}")
+        if self.ba_precision not in PRECISIONS:
+            raise ValueError(f"ba_precision must be one of {', '.join(PRECISIONS)}; got {self.ba_precision!r}")
         if self.backend not in BACKENDS:
             raise ValueError(f"backend must be one of {', '.join(BACKENDS)}; got {self.backend!r}")
         if self.camera_model is not None:
