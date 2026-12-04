@@ -2,6 +2,7 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
+import torch
 
 import keystone
 
@@ -12,10 +13,12 @@ MODELS = [model for model in keystone.CAMERA_MODELS]
 # Their tangential and thin-prism terms trade off with the principal point and the rotations on this small
 # scene (8 images on one arc): refined with the principal point fixed at its true value.
 FIXED_PRINCIPAL_POINT = {"THIN_PRISM_FISHEYE", "RAD_TAN_THIN_PRISM_FISHEYE"}
+BACKENDS = ["cpu", pytest.param("gpu", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))]
 
 
+@pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("model", MODELS)
-def test_refinement_from_pinhole(model):
+def test_refinement_from_pinhole(model, backend):
     """Start from perturbed poses and a pinhole K (5 % focal error, no distortion); refine as the model."""
     fix_principal_point = model in FIXED_PRINCIPAL_POINT
     matches, poses, camera = make_scene(model, principal_offset=(0, 0) if fix_principal_point else (7, -5))
@@ -25,7 +28,8 @@ def test_refinement_from_pinhole(model):
     cameras = keystone.Cameras(matches.image_names, cam_from_world=initial, K=K)
     before = relative_rotation_errors(poses, initial)
     result = keystone.refine(cameras, matches, camera_model=model, camera_sharing="single",
-                             refine_principal_point=not fix_principal_point)
+                             refine_principal_point=not fix_principal_point, backend=backend)
+    assert result.report["backend"] == backend
     refined = result.cameras
     after = relative_rotation_errors(poses, refined.cam_from_world)
     assert result.refined and result.reconstruction.num_reg_images() == len(poses)
@@ -37,11 +41,12 @@ def test_refinement_from_pinhole(model):
     assert abs(refined_focal / true_focal - 1) < 0.01, (true_focal, refined_focal)
 
 
-def test_fixed_cameras_stay_fixed():
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_fixed_cameras_stay_fixed(backend):
     matches, poses, camera = make_scene("RADIAL")
     cameras = keystone.Cameras(matches.image_names, cam_from_world=perturbed(poses), cameras=camera, fixed=True)
-    result = keystone.refine(cameras, matches)
-    assert result.refined
+    result = keystone.refine(cameras, matches, backend=backend)
+    assert result.refined and result.report["backend"] == backend
     assert all(np.allclose(c.params, camera.params) for c in result.reconstruction.cameras.values())
     assert np.median(relative_rotation_errors(poses, result.cameras.cam_from_world)) < 0.1
 
@@ -77,6 +82,7 @@ def test_images_without_pose_are_registered():
     initial[[2, 5]] = np.nan
     cameras = keystone.Cameras(matches.image_names, cam_from_world=initial, cameras=camera)
     result = keystone.refine(cameras, matches, camera_sharing="single")
+    assert result.report["backend"] == "cpu"  # The GPU backend needs an initial pose for every image.
     assert result.reconstruction.num_reg_images() == len(poses)
     assert np.median(relative_rotation_errors(poses, result.cameras.cam_from_world)) < 0.1
 

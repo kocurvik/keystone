@@ -18,6 +18,7 @@ import typing
 
 CAMERA_SHARING = ("image", "size", "single", "exif")
 VERIFICATION = ("auto", "fundamental", "relative_pose")
+BACKENDS = ("auto", "cpu", "gpu")
 LAYOUTS = ("retrieval", "sequence", "sessions")
 PAIRS = ("auto", "exhaustive", "retrieval", "sequence")
 
@@ -36,10 +37,18 @@ class RefinementOptions:
     refine_principal_point: bool | None = None  # None: refined for shared cameras, fixed for one per image.
     refine_extra_params: bool = True  # The distortion parameters of the camera model.
     # Rounds of triangulation and bundle adjustment.
+    # Where they run: "gpu" (torch on CUDA), "cpu" (COLMAP and Ceres), or "auto" (the GPU when CUDA is
+    # available). Scenes the GPU backend does not support (images without an initial pose, several groups of
+    # images with no matches between them, cameras of different models) and a GPU out of memory fall back to
+    # the CPU.
+    backend: str = "auto"
     num_rounds: int = 5
     num_inner_iterations: int = 5  # Iterations of the inner loop of a round.
     min_observation_change: float = 0.001  # The inner loop stops below this fraction of changed observations.
     ba_max_iterations: int = 100
+    # Bundle adjustment stops when an iteration lowers the cost by less than this fraction. Looser (1e-4,
+    # 1e-3) is several times faster: the iterations it saves barely change the cost.
+    ba_function_tolerance: float = 1e-6
     # Verification of the matches (two-view RANSAC): "fundamental" (a fundamental matrix), "relative_pose" (an
     # essential matrix with the initial cameras, whether or not they are refined; for calibrated initial
     # cameras), or "auto" (relative_pose for fixed cameras, else fundamental).
@@ -61,6 +70,8 @@ class RefinementOptions:
             raise ValueError("camera_sharing must be a string or a list")
         if self.verification not in VERIFICATION:
             raise ValueError(f"verification must be one of {', '.join(VERIFICATION)}; got {self.verification!r}")
+        if self.backend not in BACKENDS:
+            raise ValueError(f"backend must be one of {', '.join(BACKENDS)}; got {self.backend!r}")
         if self.camera_model is not None:
             from keystone.camera_models import check_camera_model
             check_camera_model(self.camera_model)

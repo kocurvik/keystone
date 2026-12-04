@@ -35,7 +35,8 @@ def build_config(args):
             raise SystemExit(f"--set expects section.key=value, got {item!r}")
         updates.setdefault(section, {})[name] = parse_value(value)
     shortcuts = dict(camera_model=("refinement", args.camera_model), camera_sharing=("refinement", args.camera_sharing),
-                     matcher=("matching", args.matcher), layout=("chunking", args.layout))
+                     backend=("refinement", args.backend), matcher=("matching", args.matcher),
+                     layout=("chunking", args.layout))
     for key, (section, value) in shortcuts.items():
         if value is not None:
             updates.setdefault(section, {})[key] = parse_value(value) if key == "camera_sharing" else value
@@ -55,6 +56,8 @@ def main(argv=None):
     parser.add_argument("--camera-sharing", help="image, size, single or exif")
     parser.add_argument("--fixed-intrinsics", action="store_true",
                         help="Keep the intrinsics of the COLMAP model in --init fixed")
+    parser.add_argument("--backend", choices=["auto", "cpu", "gpu"],
+                        help="Where the refinement rounds run (default auto: the GPU when CUDA is available)")
     parser.add_argument("--matcher", help="loma or vismatch:<name>")
     parser.add_argument("--layout", help="Chunk layout for more than chunk_size images: retrieval, sequence, sessions")
     parser.add_argument("--set", action="append", metavar="SECTION.KEY=VALUE",

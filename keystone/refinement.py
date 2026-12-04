@@ -8,6 +8,8 @@ round before. Images that come without a pose are registered against the 3D poin
 
 The cameras can be of any COLMAP model (keystone.CAMERA_MODELS). Before verification, keypoints of cameras
 with distortion are moved to the pinhole camera of the same focal length and principal point.
+The rounds run on the CPU (COLMAP and Ceres, run_rounds) or on the GPU (keystone.gpu.rounds, the same steps
+batched in torch), by options.backend.
 Requires pycolmap >= 4.2.
 """
 
@@ -346,7 +348,7 @@ def run_rounds(reconstruction, graph, options, fixed=False):
     ba_options.print_summary = False
     ba_options.ceres.loss_function_type = pycolmap.LossFunctionType.SOFT_L1
     ba_options.ceres.solver_options.max_num_iterations = options.ba_max_iterations
-    ba_options.ceres.solver_options.function_tolerance = 1e-6
+    ba_options.ceres.solver_options.function_tolerance = options.ba_function_tolerance
 
     components = connected_components(graph)
     component_cameras = [{reconstruction.images[image_id].camera_id for image_id in ids} for ids in components]
@@ -386,6 +388,28 @@ def run_rounds(reconstruction, graph, options, fixed=False):
         LOGGER.info("Round %d/%d: %d points, %d observations", round_index + 1, options.num_rounds,
                     reconstruction.num_points3D(), reconstruction.compute_num_observations())
     return reconstruction.num_points3D() > 0
+
+
+def run_rounds_on_backend(reconstruction, graph, options, fixed=False):
+    """run_rounds on options.backend: the GPU (keystone.gpu.rounds) when asked or, for "auto", when CUDA is
+    available, falling back to the CPU for scenes it does not support and when the GPU runs out of memory (the
+    GPU backend changes the reconstruction only at its end). Returns the backend used ("cpu" or "gpu") and
+    whether any 3D points remain."""
+    if options.backend != "cpu":
+        import torch
+        if torch.cuda.is_available():
+            from keystone.gpu import release_cached_memory, rounds
+            explicit = LOGGER.warning if options.backend == "gpu" else LOGGER.info
+            try:
+                return "gpu", rounds.run_rounds(reconstruction, graph, options, fixed)
+            except rounds.Unsupported as error:
+                explicit("The GPU backend does not support %s: refining on the CPU", error)
+            except torch.cuda.OutOfMemoryError:
+                LOGGER.warning("The GPU ran out of memory: refining on the CPU")
+                release_cached_memory()
+        elif options.backend == "gpu":
+            LOGGER.warning("backend 'gpu' but no CUDA device is available: refining on the CPU")
+    return "cpu", run_rounds(reconstruction, graph, options, fixed)
 
 
 class Result:
@@ -456,7 +480,7 @@ def refine(cameras, matches, options=None, images=None, **overrides):
     report["verification_seconds"] = perf_counter() - start
     start = perf_counter()
     initial = deepcopy(reconstruction)
-    report["refined"] = run_rounds(reconstruction, graph, options, cameras.fixed)
+    report["backend"], report["refined"] = run_rounds_on_backend(reconstruction, graph, options, cameras.fixed)
     if not report["refined"]:
         LOGGER.warning("No 3D points left after the refinement: keeping the initial cameras")
         reconstruction = initial

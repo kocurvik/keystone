@@ -21,7 +21,7 @@ pip install keystone-refine
 ```
 
 The package is imported as `keystone`. The default matcher (LoMa) needs a GPU; the refinement runs on the
-CPU. For the matchers of [vismatch](https://github.com/gmberton/vismatch): `pip install keystone-refine[vismatch]`.
+GPU when there is one and on the CPU otherwise (see [GPU backend](#gpu-backend)). For the matchers of [vismatch](https://github.com/gmberton/vismatch): `pip install keystone-refine[vismatch]`.
 
 ## Python
 
@@ -185,7 +185,9 @@ single fields. The ones you are most likely to set:
 | `refine_focal_length`, `refine_extra_params` | `True` | refine the focal lengths and the distortion (of cameras that are not fixed) |
 | `refine_principal_point` | `None` | `None`: refined for shared cameras, fixed for one camera per image |
 | `verification` | `"auto"` | `"fundamental"`, `"relative_pose"` (5-point with the initial cameras: for calibrated cameras, also when they are refined), or `"auto"` (relative pose for fixed cameras) |
+| `backend` | `"auto"` | where the rounds run: `"gpu"`, `"cpu"`, or `"auto"` (the GPU when CUDA is available); see [GPU backend](#gpu-backend) |
 | `num_rounds` | 5 | rounds of triangulation and bundle adjustment |
+| `ba_function_tolerance` | `1e-6` | bundle adjustment stops when an iteration lowers the cost by less than this fraction; `1e-4` or `1e-3` is several times faster with nearly the same result |
 
 The rest (RANSAC and filtering thresholds, iterations, threads) are listed by `keystone --print-config`.
 
@@ -197,7 +199,7 @@ The rest (RANSAC and filtering thresholds, iterations, threads) are listed by `k
 | `result.reconstruction` | the `pycolmap.Reconstruction`: cameras, images and 3D points |
 | `result.write(path, text=False)` | write the COLMAP model |
 | `result.refined` | `False` if no 3D points remained (too few verified matches, or initial cameras too far off); the result then holds the initial cameras |
-| `result.report` | numbers of pairs, verified pairs, points and observations, mean reprojection error, timings, implausible intrinsics, and the options used |
+| `result.report` | numbers of pairs, verified pairs, points and observations, mean reprojection error, timings, implausible intrinsics, the backend used (`"cpu"` or `"gpu"`), and the options used |
 
 ### Options and config files
 
@@ -232,6 +234,7 @@ the cameras and matches are reused when the command runs again.
 | `--camera-sharing` | `image`, `size`, `single` or `exif` |
 | `--fixed-intrinsics` | keep the intrinsics of the COLMAP model in `--init` fixed |
 | `--preset` | `photos` (default) or `video` |
+| `--backend` | where the refinement runs: `auto` (default; the GPU when there is one), `cpu` or `gpu` |
 | `--matcher` | `loma` (default) or `vismatch:<name>` |
 | `--layout` | how more than 60 images are split into feed-forward chunks: `retrieval`, `sequence` or `sessions` |
 | `--config` | a YAML, TOML or JSON file with options; `keystone --print-config` prints all of them |
@@ -255,13 +258,44 @@ Models with tangential or thin-prism terms (`OPENCV`, `FULL_OPENCV`, `THIN_PRISM
 scene constrains them weakly; keep the principal point fixed (`refine_principal_point=False`) when it is
 known to be near the image center.
 
+## GPU backend
+
+With a CUDA GPU the refinement rounds run on it by default (`backend="auto"`). They do the same steps as
+the CPU backend (COLMAP's triangulation, track completion and merging, retriangulation and filtering, and
+bundle adjustment), batched in PyTorch, with its own Levenberg-Marquardt bundle adjustment in place of
+Ceres. The results are nearly the same, not identical: decisions COLMAP takes one keypoint at a time are
+taken for all keypoints at once, in a way that reproduces COLMAP's order, and new points are triangulated
+from two-view hypotheses with a least-squares refit instead of COLMAP's estimator. The differences are
+listed in [`keystone/gpu/rounds.py`](keystone/gpu/rounds.py).
+
+The CPU backend runs instead, also with `backend="gpu"`, for scenes the GPU backend does not support: images
+without an initial pose (they are registered by COLMAP), several groups of images with no verified matches
+between them, and cameras of different models. It also takes over when the GPU runs out of memory.
+`result.report["backend"]` says which one ran; `backend="cpu"` always uses the CPU.
+
+On the seven ETH3D scenes we tested (10 to 30 images; VGGT-mu initial cameras, LoMa matches,
+`SIMPLE_PINHOLE` cameras shared per image size), verification and refinement together took:
+
+| Scene | Images | CPU | GPU | AUC@5 CPU / GPU |
+|---|---|---|---|---|
+| botanical_garden | 30 | 60.8 s | 17.2 s | 97.9 / 97.8 |
+| boulders | 26 | 73.2 s | 15.0 s | 97.7 / 97.7 |
+| lecture_room | 23 | 62.6 s | 14.4 s | 97.0 / 96.8 |
+| lounge | 10 | 21.1 s | 9.8 s | 93.5 / 93.4 |
+| observatory | 27 | 80.9 s | 18.2 s | 90.6 / 90.7 |
+| statue | 11 | 29.5 s | 10.5 s | 99.1 / 99.2 |
+| terrace_2 | 13 | 35.1 s | 10.1 s | 97.4 / 97.4 |
+
+(NVIDIA RTX A4000 Laptop GPU, Intel i7-11800H.) The first GPU refinement in a process takes about a second
+longer, while CUDA loads its kernels.
+
 ## How it works
 
 1. **Verification.** Every matched pair is verified with RANSAC (PoseLib), and the inliers are linked
    into tracks.
 2. **Refinement.** Five rounds triangulate the tracks at the current cameras and run bundle adjustment
-   with outlier filtering (COLMAP). Images without an initial camera are registered against the 3D
-   points after the first round.
+   with outlier filtering (COLMAP's steps, on the CPU or the [GPU](#gpu-backend)). Images without an initial
+   camera are registered against the 3D points after the first round.
 3. **Chunks.** A scene too large for one feed-forward pass is predicted in overlapping chunks from two or
    three partitions of its images. The chunks are placed in one frame by similarity transformations
    estimated jointly from the cameras they share.
