@@ -3,7 +3,7 @@
     python demo.py --images path/to/images --output path/to/output --init pi3x
     python demo.py --images path/to/images --output path/to/output --init path/to/sparse/0
 
---init is a feed-forward model (pi3x, dvlt, vggt_omega) or the COLMAP model of another method for the same
+--init is a feed-forward model (pi3x, dvlt, vggt_omega, vggt_mu) or the COLMAP model of another method for the same
 images. The refined COLMAP model is written to <output>/sparse. The initial cameras and the matches are kept
 in <output> and reused when the script runs again; delete them to recompute.
 
@@ -32,7 +32,7 @@ from run_matching import match_scene, scene_pairs
 
 
 LOGGER = logging.getLogger(__name__)
-MODELS = ("pi3x", "dvlt", "vggt_omega")
+MODELS = ("pi3x", "dvlt", "vggt_omega", "vggt_mu")
 
 
 def main():

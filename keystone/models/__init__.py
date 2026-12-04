@@ -18,4 +18,7 @@ def create_model(name):
     if name == "vggt_omega":
         from keystone.models.vggt_omega import VGGTOmega
         return VGGTOmega()
-    raise ValueError(f"Unknown model {name!r}; choose from pi3x, pi3x_calib, dvlt, vggt_omega")
+    if name == "vggt_mu":
+        from keystone.models.vggt_mu import VGGTMu
+        return VGGTMu()
+    raise ValueError(f"Unknown model {name!r}; choose from pi3x, pi3x_calib, dvlt, vggt_omega, vggt_mu")
