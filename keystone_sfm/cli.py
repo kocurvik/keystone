@@ -17,7 +17,7 @@ import sys
 
 import yaml
 
-from keystone.options import Config, PRESETS, to_yaml
+from keystone_sfm.options import Config, PRESETS, to_yaml
 
 
 def parse_value(text):
@@ -75,7 +75,7 @@ def main(argv=None):
             parser.error(f"--{name} is required")
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(message)s")
 
-    from keystone.pipeline import reconstruct
+    from keystone_sfm.pipeline import reconstruct
     args.output.mkdir(parents=True, exist_ok=True)
     config.save(args.output / "config.yaml")
     result = reconstruct(args.images, args.init, config, cache_dir=args.output, fixed=args.fixed_intrinsics)

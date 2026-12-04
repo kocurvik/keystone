@@ -4,7 +4,7 @@
 
 pycolmap (a dependency of Keystone) reconstructs the images with SIFT and incremental mapping; Keystone then
 refines the largest reconstruction with LoMa matches. Any existing COLMAP model works the same way:
-keystone.reconstruct(images, "path/to/sparse/0").
+keystone_sfm.reconstruct(images, "path/to/sparse/0").
 """
 
 import logging
@@ -13,7 +13,7 @@ import sys
 
 import pycolmap
 
-import keystone
+import keystone_sfm
 
 logging.basicConfig(level="INFO")
 images, output = Path(sys.argv[1]), Path(sys.argv[2])
@@ -29,5 +29,5 @@ model = max(models.values(), key=lambda model: model.num_reg_images())
 
 # 2. Keystone: the COLMAP cameras (poses and intrinsics) as the initial cameras, refined on LoMa matches.
 #    Images COLMAP did not register are left out.
-result = keystone.reconstruct(images, model, cache_dir=output)
+result = keystone_sfm.reconstruct(images, model, cache_dir=output)
 result.write(output / "sparse")

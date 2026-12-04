@@ -3,8 +3,8 @@ one pass, and the image pairs to match.
 
     def predict(paths):                      # your model on a list of image paths
         ...
-        return keystone.Cameras(paths, world_from_cam=poses, K=K)    # K in original image pixels
-    cameras = keystone.predict_in_chunks(predict, image_paths, {"layout": "sequence", "chunk_size": 60})
+        return keystone_sfm.Cameras(paths, world_from_cam=poses, K=K)    # K in original image pixels
+    cameras = keystone_sfm.predict_in_chunks(predict, image_paths, {"layout": "sequence", "chunk_size": 60})
 
 See examples/ for Pi3X, VGGT-mu, VGGT-Omega and DVLT.
 """
@@ -14,11 +14,11 @@ from pathlib import Path
 
 import numpy as np
 
-from keystone.alignment import merge_chunks
-from keystone.cameras import Cameras
-from keystone.chunking import chunk_pairs, make_chunks
-from keystone.matching import all_pairs, read_image_size
-from keystone.options import ChunkingOptions, MatchingOptions, options as make_options
+from keystone_sfm.alignment import merge_chunks
+from keystone_sfm.cameras import Cameras
+from keystone_sfm.chunking import chunk_pairs, make_chunks
+from keystone_sfm.matching import all_pairs, read_image_size
+from keystone_sfm.options import ChunkingOptions, MatchingOptions, options as make_options
 
 
 LOGGER = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ LOGGER = logging.getLogger(__name__)
 
 def compute_descriptors(image_paths):
     """Unit-length MegaLoc global descriptors (N, D) of the images; their dot product is the similarity."""
-    from keystone.models.megaloc import MegaLoc
+    from keystone_sfm.models.megaloc import MegaLoc
     LOGGER.info("Computing MegaLoc descriptors of %d images", len(image_paths))
     return MegaLoc().describe(image_paths)
 

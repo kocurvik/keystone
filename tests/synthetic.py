@@ -3,8 +3,8 @@
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-import keystone
-import keystone.camera_models
+import keystone_sfm
+import keystone_sfm.camera_models
 
 
 # Distortion of the true camera per model (extra parameters, in the order of the model).
@@ -36,8 +36,8 @@ def look_at(center, target):
 
 
 def true_camera(model, width=800, height=600, focal=600.0, principal_offset=(7, -5)):
-    camera = keystone.camera_models.create_camera(model, width, height, focal, focal, width / 2 + principal_offset[0],
-                                                  height / 2 + principal_offset[1])
+    camera = keystone_sfm.camera_models.create_camera(model, width, height, focal, focal,
+                                                      width / 2 + principal_offset[0], height / 2 + principal_offset[1])
     params = np.asarray(camera.params).copy()
     extra = list(camera.extra_params_idxs())
     if model in TRUE_EXTRA:
@@ -68,7 +68,7 @@ def make_scene(model, num_images=8, num_points=1500, noise=0.3, seed=0, principa
             both = np.flatnonzero(visible[i] & visible[j])
             pairs[i, j] = np.column_stack([both, both])
     names = [f"image_{index:02d}.jpg" for index in range(num_images)]
-    matches = keystone.Matches(names, [(camera.height, camera.width)] * num_images, keypoints, pairs)
+    matches = keystone_sfm.Matches(names, [(camera.height, camera.width)] * num_images, keypoints, pairs)
     return matches, poses, camera
 
 

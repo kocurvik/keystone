@@ -18,7 +18,7 @@ from vggt_omega.models import VGGTOmega
 from vggt_omega.utils.load_fn import load_and_preprocess_images
 from vggt_omega.utils.pose_enc import encoding_to_camera
 
-import keystone
+import keystone_sfm
 
 # Loaded once, at import.
 model = VGGTOmega().eval()
@@ -37,12 +37,12 @@ def predict(image_paths):
     # VGGT-Ω predicts camera-from-world poses and fields of view; the fields of view with the original image
     # size give K in original pixels.
     cam_from_world, K = encoding_to_camera(model(images)["pose_enc"], (height, width))
-    return keystone.Cameras(image_paths, cam_from_world=cam_from_world[0].float().cpu().numpy(),
-                            K=K[0].float().cpu().numpy())
+    return keystone_sfm.Cameras(image_paths, cam_from_world=cam_from_world[0].float().cpu().numpy(),
+                                K=K[0].float().cpu().numpy())
 
 
 if __name__ == "__main__":
     logging.basicConfig(level="INFO")
     images, output = sys.argv[1:3]
     # Initial cameras from predict (in chunks for large scenes), LoMa matches, refinement; a COLMAP model out.
-    keystone.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")
+    keystone_sfm.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")

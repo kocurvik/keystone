@@ -1,9 +1,9 @@
 """Options of the refinement, the matching and the chunking, from Python, a dict or a YAML / TOML / JSON file.
 
-    config = keystone.Config.load("my.yaml")                        # or .toml / .json
-    config = keystone.Config.from_dict({"refinement": {"camera_model": "OPENCV"}}, preset="video")
-    keystone.refine(cameras, matches, config.refinement)
-    keystone.refine(cameras, matches, {"camera_model": "OPENCV"})  # a dict of RefinementOptions
+    config = keystone_sfm.Config.load("my.yaml")                        # or .toml / .json
+    config = keystone_sfm.Config.from_dict({"refinement": {"camera_model": "OPENCV"}}, preset="video")
+    keystone_sfm.refine(cameras, matches, config.refinement)
+    keystone_sfm.refine(cameras, matches, {"camera_model": "OPENCV"})  # a dict of RefinementOptions
 
 Unknown keys are errors (with the closest valid name), and values are converted to the type of the field.
 """
@@ -25,10 +25,10 @@ PAIRS = ("auto", "exhaustive", "retrieval", "sequence")
 
 @dataclass
 class RefinementOptions:
-    """Options of keystone.refine()."""
+    """Options of keystone_sfm.refine()."""
 
     # Cameras.
-    camera_model: str | None = None  # A COLMAP model (keystone.CAMERA_MODELS); None keeps the input model.
+    camera_model: str | None = None  # A COLMAP model (keystone_sfm.CAMERA_MODELS); None keeps the input model.
     # Which images share a camera: "image" (one camera per image), "size" (one per image size), "single" (one
     # for all images), "exif" (one per camera make, model, focal length and image size), a list with a camera
     # id per image, or a list of groups (lists of image names or indices; other images get their own camera).
@@ -76,13 +76,13 @@ class RefinementOptions:
         if self.backend not in BACKENDS:
             raise ValueError(f"backend must be one of {', '.join(BACKENDS)}; got {self.backend!r}")
         if self.camera_model is not None:
-            from keystone.camera_models import check_camera_model
+            from keystone_sfm.camera_models import check_camera_model
             check_camera_model(self.camera_model)
 
 
 @dataclass
 class MatchingOptions:
-    """Options of keystone.match_images() and of the pairs to match."""
+    """Options of keystone_sfm.match_images() and of the pairs to match."""
 
     matcher: str = "loma"  # "loma", or "vismatch:<name>" for a matcher of vismatch (pip install vismatch).
     num_keypoints: int = 4096
@@ -104,7 +104,7 @@ class MatchingOptions:
 
 @dataclass
 class ChunkingOptions:
-    """How scenes too large for one feed-forward pass are split (keystone.predict_in_chunks)."""
+    """How scenes too large for one feed-forward pass are split (keystone_sfm.predict_in_chunks)."""
 
     # retrieval (unordered photos), sequence (one video, frames in name order) or sessions (several videos,
     # images named <session>_<timestamp>.<ext>).

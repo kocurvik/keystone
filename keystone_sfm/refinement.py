@@ -6,9 +6,9 @@ yet, and then runs COLMAP's iterative global refinement: bundle adjustment, trac
 and outlier filtering. Points of earlier rounds are kept: each has passed the filter at the cameras of the
 round before. Images that come without a pose are registered against the 3D points after the first round.
 
-The cameras can be of any COLMAP model (keystone.CAMERA_MODELS). Before verification, keypoints of cameras
+The cameras can be of any COLMAP model (keystone_sfm.CAMERA_MODELS). Before verification, keypoints of cameras
 with distortion are moved to the pinhole camera of the same focal length and principal point.
-The rounds run on the CPU (COLMAP and Ceres, run_rounds) or on the GPU (keystone.gpu.rounds, the same steps
+The rounds run on the CPU (COLMAP and Ceres, run_rounds) or on the GPU (keystone_sfm.gpu.rounds, the same steps
 batched in torch), by options.backend.
 Requires pycolmap >= 4.2.
 """
@@ -25,10 +25,10 @@ import numpy as np
 import poselib
 import pycolmap
 
-from keystone.camera_models import (POSELIB_MODELS, convert_camera, has_distortion, pinhole_of, poselib_camera,
+from keystone_sfm.camera_models import (POSELIB_MODELS, convert_camera, has_distortion, pinhole_of, poselib_camera,
                                     undistort)
-from keystone.cameras import Cameras
-from keystone.options import RefinementOptions, options as make_options
+from keystone_sfm.cameras import Cameras
+from keystone_sfm.options import RefinementOptions, options as make_options
 
 
 LOGGER = logging.getLogger(__name__)
@@ -391,14 +391,14 @@ def run_rounds(reconstruction, graph, options, fixed=False):
 
 
 def run_rounds_on_backend(reconstruction, graph, options, fixed=False):
-    """run_rounds on options.backend: the GPU (keystone.gpu.rounds) when asked or, for "auto", when CUDA is
+    """run_rounds on options.backend: the GPU (keystone_sfm.gpu.rounds) when asked or, for "auto", when CUDA is
     available, falling back to the CPU for scenes it does not support and when the GPU runs out of memory (the
     GPU backend changes the reconstruction only at its end). Returns the backend used ("cpu" or "gpu") and
     whether any 3D points remain."""
     if options.backend != "cpu":
         import torch
         if torch.cuda.is_available():
-            from keystone.gpu import release_cached_memory, rounds
+            from keystone_sfm.gpu import release_cached_memory, rounds
             explicit = LOGGER.warning if options.backend == "gpu" else LOGGER.info
             try:
                 return "gpu", rounds.run_rounds(reconstruction, graph, options, fixed)
@@ -465,7 +465,7 @@ def refine(cameras, matches, options=None, images=None, **overrides):
     """
     options = make_options(RefinementOptions, options, **overrides)
     if not isinstance(cameras, Cameras):
-        raise TypeError("cameras must be keystone.Cameras")
+        raise TypeError("cameras must be keystone_sfm.Cameras")
     image_paths = None
     if images is not None:
         image_paths = [Path(images) / name for name in matches.image_names] if isinstance(images, (str, Path)) \

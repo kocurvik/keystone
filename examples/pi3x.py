@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from pi3.models.pi3x import Pi3X
 from pi3.utils.geometry import recover_intrinsic_from_rays_d
 
-import keystone
+import keystone_sfm
 
 # Loaded once, at import; without the branches for known cameras and depths, which are not used here.
 model = Pi3X.from_pretrained("yyfz233/Pi3X").eval()
@@ -45,11 +45,11 @@ def predict(image_paths):
     rays = F.normalize(results["local_points"][0], dim=-1)
     K = recover_intrinsic_from_rays_d(rays, force_center_principal_point=True).float().cpu().numpy()
     K = np.linalg.solve(transforms, K)  # Model-input pixels to original pixels.
-    return keystone.Cameras(image_paths, world_from_cam=results["camera_poses"][0].float().cpu().numpy(), K=K)
+    return keystone_sfm.Cameras(image_paths, world_from_cam=results["camera_poses"][0].float().cpu().numpy(), K=K)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level="INFO")
     images, output = sys.argv[1:3]
     # Initial cameras from predict (in chunks for large scenes), LoMa matches, refinement; a COLMAP model out.
-    keystone.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")
+    keystone_sfm.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")

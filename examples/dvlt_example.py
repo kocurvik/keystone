@@ -18,7 +18,7 @@ from dvlt.common.rays import rays_to_pose
 from dvlt.model.dvlt.model import DVLT
 from dvlt.util.preprocess import preprocess_images
 
-import keystone
+import keystone_sfm
 
 # Loaded once, at import.
 accelerator = Accelerator(mixed_precision="bf16")
@@ -43,11 +43,11 @@ def predict(image_paths):
     # principal point.
     K = np.diag([max(width, height) / 504, max(width, height) / 504, 1]) @ K[0].cpu().numpy()
     K[:, :2, 2] = width / 2, height / 2
-    return keystone.Cameras(image_paths, world_from_cam=world_from_cam[0][:, :3].cpu().numpy(), K=K)
+    return keystone_sfm.Cameras(image_paths, world_from_cam=world_from_cam[0][:, :3].cpu().numpy(), K=K)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level="INFO")
     images, output = sys.argv[1:3]
     # Initial cameras from predict (in chunks for large scenes), LoMa matches, refinement; a COLMAP model out.
-    keystone.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")
+    keystone_sfm.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")

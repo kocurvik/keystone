@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 import torch
 
-import keystone
-from keystone.gpu import rounds
+import keystone_sfm
+from keystone_sfm.gpu import rounds
 
 from synthetic import make_scene, perturbed, relative_rotation_errors
 
@@ -14,8 +14,8 @@ def refine(model="SIMPLE_RADIAL", **options):
     matches, poses, camera = make_scene(model)
     focal = np.asarray(camera.params)[list(camera.focal_length_idxs())].mean() * 1.05
     K = np.array([[focal, 0, camera.width / 2], [0, focal, camera.height / 2], [0, 0, 1]])
-    cameras = keystone.Cameras(matches.image_names, cam_from_world=perturbed(poses), K=K)
-    result = keystone.refine(cameras, matches, camera_model=model, camera_sharing="single", **options)
+    cameras = keystone_sfm.Cameras(matches.image_names, cam_from_world=perturbed(poses), K=K)
+    result = keystone_sfm.refine(cameras, matches, camera_model=model, camera_sharing="single", **options)
     return result, np.median(relative_rotation_errors(poses, result.cameras.cam_from_world))
 
 
@@ -61,4 +61,4 @@ def test_the_seed_changes_little(monkeypatch):
 
 def test_unknown_backend():
     with pytest.raises(ValueError, match="backend"):
-        keystone.RefinementOptions(backend="tpu")
+        keystone_sfm.RefinementOptions(backend="tpu")

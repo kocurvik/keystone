@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-import keystone
+import keystone_sfm
 
 logging.basicConfig(level="INFO")
 images, output = Path(sys.argv[1]), Path(sys.argv[2])
@@ -23,5 +23,5 @@ subprocess.run(["gluemap-demo", "--config", "configs/example.yaml", "--images_pa
                check=True)
 
 # 2. Keystone: GLUEMAP's cameras as the initial cameras, refined on LoMa matches.
-result = keystone.reconstruct(images, output / "gluemap" / "coarse", cache_dir=output)
+result = keystone_sfm.reconstruct(images, output / "gluemap" / "coarse", cache_dir=output)
 result.write(output / "sparse")

@@ -8,7 +8,7 @@ from loma.loma import LoMaB, filter_matches, to_pixel_coords
 
 
 class LoMa:
-    """A Matcher (see keystone.matching) with LoMa-B."""
+    """A Matcher (see keystone_sfm.matching) with LoMa-B."""
 
     def __init__(self, num_keypoints=4096):
         self.num_keypoints = num_keypoints

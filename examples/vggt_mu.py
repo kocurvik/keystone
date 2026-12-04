@@ -14,7 +14,7 @@ from PIL import Image
 import torch
 from vggtmu import VGGTMu, build_conditioning, load_images
 
-import keystone
+import keystone_sfm
 
 model = VGGTMu.from_pretrained().cuda()  # Loaded once, at import.
 
@@ -36,11 +36,11 @@ def predict(image_paths, K=None):
     # VGGT-μ predicts fields of view: the same K, rescaled from the model input to the original images.
     scale = np.diag([width / images.shape[-1], height / images.shape[-2], 1])
     K = scale @ cameras["intrinsics"][0].float().cpu().numpy()
-    return keystone.Cameras(image_paths, cam_from_world=cameras["extrinsics"][0].float().cpu().numpy(), K=K)
+    return keystone_sfm.Cameras(image_paths, cam_from_world=cameras["extrinsics"][0].float().cpu().numpy(), K=K)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level="INFO")
     images, output = sys.argv[1:3]
     # Initial cameras from predict (in chunks for large scenes), LoMa matches, refinement; a COLMAP model out.
-    keystone.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")
+    keystone_sfm.reconstruct(images, predict, cache_dir=output).write(f"{output}/sparse")

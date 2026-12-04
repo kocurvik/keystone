@@ -1,12 +1,12 @@
 """Keystone's refinement rounds on the GPU: the operations of the CPU backend (COLMAP's incremental
-triangulator and iterative global refinement, see keystone.refinement.run_rounds), batched in torch.
+triangulator and iterative global refinement, see keystone_sfm.refinement.run_rounds), batched in torch.
 
 The state is the 3D point of every keypoint (-1: none), the points, the poses and the cameras, all on the GPU;
 the verified matches are a fixed list of edges between keypoints. Each round, like the CPU backend's:
 1. triangulates the matches at the current cameras: continue (a free keypoint joins the point of one of its
    matches), then create (new points from a keypoint and its free matches), decided as COLMAP's order would;
 2. completes and merges tracks, retriangulates image pairs with few triangulated matches;
-3. runs bundle adjustment (keystone.gpu.bundle_adjustment), completes and merges tracks and filters points,
+3. runs bundle adjustment (keystone_sfm.gpu.bundle_adjustment), completes and merges tracks and filters points,
    until fewer than min_observation_change of the observations change (at most num_inner_iterations times).
 The thresholds are the CPU backend's (RefinementOptions; COLMAP's defaults for retriangulation).
 
@@ -45,7 +45,7 @@ Differences from COLMAP (the CPU backend), all from batching:
 - Filter. As COLMAP: observations above the reprojection error or behind the camera, then points with fewer
   than two observations or a smaller triangulation angle than min_triangulation_angle (exact: the largest
   angle between two rays of the point).
-- Bundle adjustment: keystone.gpu.bundle_adjustment (Levenberg-Marquardt as Ceres, soft-L1, COLMAP's gauge),
+- Bundle adjustment: keystone_sfm.gpu.bundle_adjustment (Levenberg-Marquardt as Ceres, soft-L1, COLMAP's gauge),
   not Ceres; it stops at the same relative cost decrease.
 - Rays: COLMAP's undistortion (pycolmap cam_from_img, on the CPU) once per round, at the round's cameras.
 - Not supported (Unsupported is raised before anything changes; the CPU backend runs instead): images without
@@ -60,9 +60,9 @@ import numpy as np
 import pycolmap
 import torch
 
-from keystone.gpu import release_cached_memory
-from keystone.gpu.bundle_adjustment import Problem, bundle_adjust, ordered_pairs, scatter, segment_index
-from keystone.gpu.camera_models import MODELS, project
+from keystone_sfm.gpu import release_cached_memory
+from keystone_sfm.gpu.bundle_adjustment import Problem, bundle_adjust, ordered_pairs, scatter, segment_index
+from keystone_sfm.gpu.camera_models import MODELS, project
 
 LOGGER = logging.getLogger(__name__)
 
@@ -558,9 +558,9 @@ class State:
 
 def run_rounds(reconstruction, graph, options, fixed=False, device=None):
     """Refine all cameras in place over options.num_rounds rounds on the GPU, as
-    keystone.refinement.run_rounds (see the module docstring). Returns whether any 3D points remain.
+    keystone_sfm.refinement.run_rounds (see the module docstring). Returns whether any 3D points remain.
     Raises Unsupported for scenes that need the CPU backend."""
-    from keystone.refinement import connected_components
+    from keystone_sfm.refinement import connected_components
     if len(connected_components(graph)) > 1:
         raise Unsupported("matches that form several connected groups of images")
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")

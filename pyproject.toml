@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "keystone-refine"
+name = "keystone_sfm"
 dynamic = ["version"]
 description = "Keystone: refinement of camera reconstructions from any initialization by triangulation and bundle adjustment"
 readme = "README.md"
@@ -43,7 +43,7 @@ vismatch = ["vismatch"]
 test = ["pytest"]
 
 [project.scripts]
-keystone = "keystone.cli:main"
+keystone = "keystone_sfm.cli:main"
 
 [project.urls]
 Homepage = "https://keystone-refine.github.io/"
@@ -51,7 +51,7 @@ Paper = "https://arxiv.org/abs/2611.39121"
 Repository = "https://github.com/sithu31296/keystone"
 
 [tool.setuptools.dynamic]
-version = {attr = "keystone.__version__"}
+version = {attr = "keystone_sfm.__version__"}
 
 [tool.setuptools.packages.find]
-include = ["keystone*"]
+include = ["keystone_sfm*"]

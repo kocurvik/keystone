@@ -17,11 +17,11 @@ on the [`main` branch](https://github.com/sithu31296/keystone/tree/main).
 
 ```bash
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128   # a CUDA build of torch
-pip install keystone-refine
+pip install keystone_sfm
 ```
 
-The package is imported as `keystone`. The default matcher (LoMa) needs a GPU; the refinement runs on the
-GPU when there is one and on the CPU otherwise (see [GPU backend](#gpu-backend)). For the matchers of [vismatch](https://github.com/gmberton/vismatch): `pip install keystone-refine[vismatch]`.
+The package is imported as `keystone_sfm` and installs the command `keystone`. The default matcher (LoMa) needs a GPU; the refinement runs on the
+GPU when there is one and on the CPU otherwise (see [GPU backend](#gpu-backend)). For the matchers of [vismatch](https://github.com/gmberton/vismatch): `pip install keystone_sfm[vismatch]`.
 
 ## Python
 
@@ -29,35 +29,35 @@ Keystone has four pieces:
 
 | | |
 |---|---|
-| `keystone.Cameras` | the initial cameras: a pose and intrinsics per image |
-| `keystone.Matches` | keypoints of every image and matches between image pairs |
-| `keystone.refine(cameras, matches, ...)` | verifies the matches, refines the cameras, returns a `Result` |
-| `keystone.Result` | the refined cameras, the COLMAP model and a report |
+| `keystone_sfm.Cameras` | the initial cameras: a pose and intrinsics per image |
+| `keystone_sfm.Matches` | keypoints of every image and matches between image pairs |
+| `keystone_sfm.refine(cameras, matches, ...)` | verifies the matches, refines the cameras, returns a `Result` |
+| `keystone_sfm.Result` | the refined cameras, the COLMAP model and a report |
 
-`keystone.reconstruct` runs everything in one call: it makes the initial cameras, matches the images and
+`keystone_sfm.reconstruct` runs everything in one call: it makes the initial cameras, matches the images and
 refines.
 
 ```python
-import keystone
+import keystone_sfm
 
-result = keystone.reconstruct("path/to/images", init="path/to/sparse/0")   # init: see "Initial cameras"
-result.write("out/sparse")                                                  # a COLMAP model
+result = keystone_sfm.reconstruct("path/to/images", init="path/to/sparse/0")   # init: see "Initial cameras"
+result.write("out/sparse")                                                      # a COLMAP model
 ```
 
 The same, step by step:
 
 ```python
-cameras = keystone.Cameras.from_colmap("path/to/sparse/0")   # initial cameras
-matches = keystone.match_images(image_paths)                 # LoMa keypoints and matches of all pairs
-result = keystone.refine(cameras, matches, camera_model="SIMPLE_RADIAL", camera_sharing="size")
+cameras = keystone_sfm.Cameras.from_colmap("path/to/sparse/0")   # initial cameras
+matches = keystone_sfm.match_images(image_paths)                 # LoMa keypoints and matches of all pairs
+result = keystone_sfm.refine(cameras, matches, camera_model="SIMPLE_RADIAL", camera_sharing="size")
 result.write("out/sparse")
 ```
 
-### Initial cameras: `keystone.Cameras`
+### Initial cameras: `keystone_sfm.Cameras`
 
 ```python
-keystone.Cameras(image_names, cam_from_world=None, world_from_cam=None, K=None, cameras=None,
-                 fixed=False, axes="opencv")
+keystone_sfm.Cameras(image_names, cam_from_world=None, world_from_cam=None, K=None, cameras=None,
+                     fixed=False, axes="opencv")
 ```
 
 | Argument | |
@@ -77,8 +77,8 @@ intrinsics take the median of the others.
 Other sources:
 
 ```python
-cameras = keystone.Cameras.from_colmap("path/to/sparse/0")   # a COLMAP model (folder or pycolmap.Reconstruction)
-cameras = keystone.Cameras.load("cameras.h5")               # saved with cameras.save("cameras.h5")
+cameras = keystone_sfm.Cameras.from_colmap("path/to/sparse/0")   # a COLMAP model (folder or pycolmap.Reconstruction)
+cameras = keystone_sfm.Cameras.load("cameras.h5")               # saved with cameras.save("cameras.h5")
 ```
 
 **From a feed-forward model.** Write a function that returns the `Cameras` of a list of image paths and give
@@ -87,13 +87,13 @@ it to `reconstruct` as `init`:
 ```python
 def predict(image_paths):
     world_from_cam, K = my_model(image_paths)     # K in original image pixels
-    return keystone.Cameras(image_paths, world_from_cam=world_from_cam, K=K)
+    return keystone_sfm.Cameras(image_paths, world_from_cam=world_from_cam, K=K)
 
-result = keystone.reconstruct("path/to/images", init=predict)
+result = keystone_sfm.reconstruct("path/to/images", init=predict)
 ```
 
 When a scene has more images than the model takes at once (`chunking.chunk_size`, 60 by default), Keystone
-calls the function on overlapping chunks and places them in one frame (`keystone.predict_in_chunks`).
+calls the function on overlapping chunks and places them in one frame (`keystone_sfm.predict_in_chunks`).
 `examples/` has such functions for [Pi3X](https://github.com/yyfz/Pi3),
 [VGGT-μ](https://www.davnords.com/vggt-mu), [VGGT-Ω](https://github.com/facebookresearch/vggt-omega) and
 [DVLT](https://github.com/nv-tlabs/dvlt), each a short script:
@@ -106,7 +106,7 @@ original images (the examples show how).
 the coarse model in place of GLUEMAP's own refinement.
 
 **Distorted images.** Feed-forward models expect undistorted images. With a calibration (e.g. from
-[LiteCalib](https://github.com/kocurvik/litecalib)), `keystone.undistort_images` writes undistorted copies
+[LiteCalib](https://github.com/kocurvik/litecalib)), `keystone_sfm.undistort_images` writes undistorted copies
 and their pinhole cameras; run the model on those, and give Keystone the original images with the calibrated
 cameras: undistortion keeps the camera frame, so the poses carry over. `examples/litecalib_vggt_mu.py` does this.
 
@@ -125,18 +125,18 @@ share. Other kinds of `init` (a COLMAP model, saved cameras) are not chunked. Th
 The `video` preset sets `layout="sequence"`. To get or save the cameras before refining, call it directly:
 
 ```python
-cameras = keystone.predict_in_chunks(predict, image_paths, {"chunk_size": 40, "layout": "sequence"})
+cameras = keystone_sfm.predict_in_chunks(predict, image_paths, {"chunk_size": 40, "layout": "sequence"})
 cameras.save("cameras.h5")
 ```
 
-### Matches: `keystone.Matches`
+### Matches: `keystone_sfm.Matches`
 
 ```python
-matches = keystone.match_images(image_paths)                    # LoMa, all pairs
-matches = keystone.match_images(image_paths, pairs, matcher)    # chosen pairs, another matcher
+matches = keystone_sfm.match_images(image_paths)                    # LoMa, all pairs
+matches = keystone_sfm.match_images(image_paths, pairs, matcher)    # chosen pairs, another matcher
 ```
 
-`pairs` is a list of image index pairs (default: all). For large scenes `keystone.select_pairs(image_paths)`
+`pairs` is a list of image index pairs (default: all). For large scenes `keystone_sfm.select_pairs(image_paths)`
 picks them by retrieval or by sequence order.
 
 **Another matcher** is any object with one of two interfaces:
@@ -154,28 +154,28 @@ class MyPairMatcher:                              # matches pairs directly (dens
 ```
 
 A pair matcher's coordinates are merged into keypoints per image (within `matching.merge_radius` pixels).
-`keystone.VismatchMatcher(name)` wraps the matchers of vismatch; in options, `matcher: "vismatch:<name>"`.
+`keystone_sfm.VismatchMatcher(name)` wraps the matchers of vismatch; in options, `matcher: "vismatch:<name>"`.
 
 **Your own matches:**
 
 ```python
-matches = keystone.Matches(image_names, image_sizes, keypoints, pairs)
+matches = keystone_sfm.Matches(image_names, image_sizes, keypoints, pairs)
 #   image_sizes: (N, 2) height and width;  keypoints: per image (K, 2) xy;
 #   pairs: {(i, j): (M, 2) indices into keypoints[i] and keypoints[j]}
-matches = keystone.Matches.from_named({name: keypoints}, {(name1, name2): indices}, image_sizes="path/to/images")
+matches = keystone_sfm.Matches.from_named({name: keypoints}, {(name1, name2): indices}, image_sizes="path/to/images")
 ```
 
 Keypoints are in pixels of the original images, with (0, 0) at the top-left corner of the image (COLMAP's
 convention: the center of the top-left pixel is (0.5, 0.5)). The matches need not be verified; `refine`
-verifies them. `matches.save("matches.h5")` and `keystone.Matches.load` keep them.
+verifies them. `matches.save("matches.h5")` and `keystone_sfm.Matches.load` keep them.
 
-### Refinement: `keystone.refine`
+### Refinement: `keystone_sfm.refine`
 
 ```python
-result = keystone.refine(cameras, matches, options=None, **overrides)
+result = keystone_sfm.refine(cameras, matches, options=None, **overrides)
 ```
 
-`options` is a `keystone.RefinementOptions`, a dict of its fields, or `None`; keyword arguments override
+`options` is a `keystone_sfm.RefinementOptions`, a dict of its fields, or `None`; keyword arguments override
 single fields. The ones you are most likely to set:
 
 | Option | Default | |
@@ -196,7 +196,7 @@ The rest (RANSAC and filtering thresholds, iterations, threads) are listed by `k
 
 | | |
 |---|---|
-| `result.cameras` | the refined `keystone.Cameras` (with `pycolmap` cameras) |
+| `result.cameras` | the refined `keystone_sfm.Cameras` (with `pycolmap` cameras) |
 | `result.reconstruction` | the `pycolmap.Reconstruction`: cameras, images and 3D points |
 | `result.write(path, text=False)` | write the COLMAP model |
 | `result.refined` | `False` if no 3D points remained (too few verified matches, or initial cameras too far off); the result then holds the initial cameras |
@@ -204,14 +204,14 @@ The rest (RANSAC and filtering thresholds, iterations, threads) are listed by `k
 
 ### Options and config files
 
-`reconstruct` takes a `keystone.Config`: the options of the refinement, the matching and the chunking.
+`reconstruct` takes a `keystone_sfm.Config`: the options of the refinement, the matching and the chunking.
 
 ```python
-config = keystone.Config.from_dict({"refinement": {"camera_model": "OPENCV"}, "chunking": {"layout": "sequence"}})
-config = keystone.Config.load("my.yaml", preset="video")    # .yaml, .toml or .json
+config = keystone_sfm.Config.from_dict({"refinement": {"camera_model": "OPENCV"}, "chunking": {"layout": "sequence"}})
+config = keystone_sfm.Config.load("my.yaml", preset="video")    # .yaml, .toml or .json
 config.save("my.yaml")
-result = keystone.reconstruct("path/to/images", init, config)   # or the dict or the file path directly
-result = keystone.refine(cameras, matches, config.refinement)
+result = keystone_sfm.reconstruct("path/to/images", init, config)   # or the dict or the file path directly
+result = keystone_sfm.refine(cameras, matches, config.refinement)
 ```
 
 Presets: `photos` (the defaults) and `video` (one camera, principal point fixed, frames chunked in name
@@ -243,7 +243,7 @@ the cameras and matches are reused when the command runs again.
 
 ## Camera models
 
-All COLMAP camera models except `EQUIRECTANGULAR` can be refined (`keystone.CAMERA_MODELS`). Initial
+All COLMAP camera models except `EQUIRECTANGULAR` can be refined (`keystone_sfm.CAMERA_MODELS`). Initial
 cameras are converted to the chosen model: a pinhole camera becomes the model with zero distortion, and
 fisheye models start from a fit to the initial camera over the image.
 
@@ -268,7 +268,7 @@ Ceres. The results are nearly the same, not identical: decisions COLMAP takes on
 taken for all keypoints at once, in a way that reproduces COLMAP's order (`batched_triangulation=False`
 triangulates image by image instead: slower, with nearly the same points), and new points are triangulated
 from two-view hypotheses with a least-squares refit instead of COLMAP's estimator. The differences are
-listed in [`keystone/gpu/rounds.py`](keystone/gpu/rounds.py).
+listed in [`keystone_sfm/gpu/rounds.py`](keystone_sfm/gpu/rounds.py).
 
 The CPU backend runs instead, also with `backend="gpu"`, for scenes the GPU backend does not support: images
 without an initial pose (they are registered by COLMAP), several groups of images with no verified matches

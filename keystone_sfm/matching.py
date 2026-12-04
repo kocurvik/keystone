@@ -18,7 +18,7 @@ import h5py
 import numpy as np
 from PIL import Image
 
-from keystone.options import MatchingOptions, options as make_options
+from keystone_sfm.options import MatchingOptions, options as make_options
 
 
 LOGGER = logging.getLogger(__name__)
@@ -148,9 +148,9 @@ def create_matcher(options=None, device="cuda"):
     """The matcher of MatchingOptions: LoMa-B, or a vismatch matcher for "vismatch:<name>"."""
     options = make_options(MatchingOptions, options)
     if options.matcher == "loma":
-        from keystone.models.loma import LoMa
+        from keystone_sfm.models.loma import LoMa
         return LoMa(num_keypoints=options.num_keypoints)
-    from keystone.vismatch import VismatchMatcher
+    from keystone_sfm.vismatch import VismatchMatcher
     return VismatchMatcher(options.matcher.removeprefix("vismatch:"), device=device, resize=options.resize,
                            max_num_keypoints=options.num_keypoints)
 
@@ -173,7 +173,7 @@ def merge_keypoints(coordinates, radius):
 def match_images(image_paths, pairs=None, matcher=None, image_names=None, options=None):
     """Keypoints of every image and the matches of the image pairs.
 
-    pairs: (i, j) index pairs to match; default all pairs (see keystone.select_pairs for large scenes).
+    pairs: (i, j) index pairs to match; default all pairs (see keystone_sfm.select_pairs for large scenes).
     matcher: a FeatureMatcher or a PairMatcher; default from options (LoMa-B).
     image_names: default the file names.
     options: MatchingOptions or a dict of them.

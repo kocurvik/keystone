@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 import torch
 
-from keystone.gpu.camera_models import model_info, project, project_with_jacobians
+from keystone_sfm.gpu.camera_models import model_info, project, project_with_jacobians
 
 CHUNK_ELEMENTS = 2 ** 26  # Doubles of pair products (and their factors) per chunk of the Schur complement.
 INVALID_ERROR = 100.0  # Pixels: the cost of an observation behind its camera (or outside the model's domain).

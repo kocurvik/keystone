@@ -3,9 +3,9 @@ import math
 import pytest
 import torch
 
-from keystone.gpu import bundle_adjustment
-from keystone.gpu.bundle_adjustment import Problem, bundle_adjust, cost, gauge, skew, so3_exp
-from keystone.gpu.camera_models import model_info, project
+from keystone_sfm.gpu import bundle_adjustment
+from keystone_sfm.gpu.bundle_adjustment import Problem, bundle_adjust, cost, gauge, skew, so3_exp
+from keystone_sfm.gpu.camera_models import model_info, project
 
 from test_gpu_camera_models import PARAMS
 

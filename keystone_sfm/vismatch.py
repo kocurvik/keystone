@@ -1,7 +1,7 @@
 """Matchers of vismatch (https://github.com/gmberton/vismatch) as Keystone pair matchers.
 
-    pip install keystone-refine[vismatch]
-    matches = keystone.match_images(paths, matcher=keystone.VismatchMatcher("superpoint-lightglue", resize=1024))
+    pip install keystone_sfm[vismatch]
+    matches = keystone_sfm.match_images(paths, matcher=keystone_sfm.VismatchMatcher("superpoint-lightglue", resize=1024))
 
 vismatch's own homography RANSAC is switched off (Keystone verifies the matches with an epipolar model) and
 the matched coordinates are scaled back to the original image pixels.
@@ -12,7 +12,7 @@ import numpy as np
 
 
 class VismatchMatcher:
-    """A PairMatcher (see keystone.matching) with a vismatch matcher.
+    """A PairMatcher (see keystone_sfm.matching) with a vismatch matcher.
 
     name: a vismatch matcher name (vismatch.available_models), e.g. "superpoint-lightglue", "roma", "loma".
     resize: long side in pixels of the images given to the matcher; None for the original size.
@@ -23,7 +23,7 @@ class VismatchMatcher:
         try:
             from vismatch import get_matcher
         except ModuleNotFoundError as error:
-            raise ModuleNotFoundError("The vismatch matchers need vismatch: pip install keystone-refine[vismatch]") \
+            raise ModuleNotFoundError("The vismatch matchers need vismatch: pip install keystone_sfm[vismatch]") \
                 from error
         self.name = name
         self.resize = resize

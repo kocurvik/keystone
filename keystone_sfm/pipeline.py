@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pycolmap
 
-from keystone.cameras import Cameras
-from keystone.matching import Matches, match_images
-from keystone.options import Config
-from keystone.prediction import compute_descriptors, needs_descriptors, predict_in_chunks, select_pairs
-from keystone.refinement import refine
+from keystone_sfm.cameras import Cameras
+from keystone_sfm.matching import Matches, match_images
+from keystone_sfm.options import Config
+from keystone_sfm.prediction import compute_descriptors, needs_descriptors, predict_in_chunks, select_pairs
+from keystone_sfm.refinement import refine
 
 
 LOGGER = logging.getLogger(__name__)

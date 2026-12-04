@@ -3,7 +3,7 @@ import pycolmap
 import pytest
 import torch
 
-from keystone.gpu.camera_models import MODELS, model_info, project, project_with_jacobians
+from keystone_sfm.gpu.camera_models import MODELS, model_info, project, project_with_jacobians
 
 # Plausible parameters of a 1600 x 1200 image for every model (COLMAP order).
 PARAMS = {
