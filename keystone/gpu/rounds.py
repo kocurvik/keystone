@@ -12,7 +12,8 @@ The thresholds are the CPU backend's (RefinementOptions; COLMAP's defaults for r
 
 Differences from COLMAP (the CPU backend), all from batching:
 - Order. COLMAP triangulates keypoint by keypoint (image by image), and every decision sees the ones before
-  it. Here all keypoints (IMAGE_BATCH images at a time, by default all) are decided in passes, each from the
+  it. Here the keypoints (of all images, with options.batched_triangulation; else of one image after the
+  other, the images in COLMAP's order) are decided in passes, each from the
   state before it, and the passes reproduce COLMAP's order: every continue and every create is a claim on
   keypoints with the place of its keypoint in COLMAP's order (a keypoint's continue just before its own
   create), a keypoint goes to the first claim, and a claim that loses a keypoint tries again in the next pass
@@ -68,7 +69,6 @@ LOGGER = logging.getLogger(__name__)
 CREATE_HYPOTHESES = 105  # Two-view hypotheses per star: all pairs up to 15 members, as COLMAP's RANSAC.
 CREATE_PASSES = 10  # Passes of create: stars that lost an overlap, or have 3 members left, try again.
 MERGE_PASSES = 10
-IMAGE_BATCH = None  # Images triangulated in one step (None: all); 1 is COLMAP's image-by-image order.
 RE_MAX_ANGLE_ERROR = 5.0  # COLMAP's retriangulation defaults.
 RE_MIN_RATIO = 0.2
 SEED = 0  # Of the random choice of create hypotheses.
@@ -375,11 +375,12 @@ class State:
         return added
 
     def triangulate_images(self, max_angle, min_angle):
-        """COLMAP's triangulation of every image, in its order: continue, then create, for IMAGE_BATCH images
-        at a time (their keypoints at once). Returns the observations added."""
+        """COLMAP's triangulation of every image, in its order: continue, then create, for all images at once
+        (options.batched_triangulation) or image by image (the keypoints of an image at once). Returns the
+        observations added."""
         added = 0
         n = len(self.image_ids)
-        step = n if IMAGE_BATCH is None else IMAGE_BATCH
+        step = max(n, 1) if self.options.batched_triangulation else 1
         for first in range(0, n, step):
             refs = torch.arange(int(self.offset[first]), int(self.offset[min(first + step, n)]), device=self.device)
             refs = refs[self.neighbor_count[refs] > 0]

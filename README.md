@@ -186,6 +186,7 @@ single fields. The ones you are most likely to set:
 | `refine_principal_point` | `None` | `None`: refined for shared cameras, fixed for one camera per image |
 | `verification` | `"auto"` | `"fundamental"`, `"relative_pose"` (5-point with the initial cameras: for calibrated cameras, also when they are refined), or `"auto"` (relative pose for fixed cameras) |
 | `backend` | `"auto"` | where the rounds run: `"gpu"`, `"cpu"`, or `"auto"` (the GPU when CUDA is available); see [GPU backend](#gpu-backend) |
+| `batched_triangulation` | `True` | GPU backend: triangulate all images in one step (several times faster, nearly the same points) or, with `False`, image by image as COLMAP |
 | `num_rounds` | 5 | rounds of triangulation and bundle adjustment |
 | `ba_function_tolerance` | `1e-6` | bundle adjustment stops when an iteration lowers the cost by less than this fraction; `1e-4` or `1e-3` is several times faster with nearly the same result |
 
@@ -264,7 +265,8 @@ With a CUDA GPU the refinement rounds run on it by default (`backend="auto"`). T
 the CPU backend (COLMAP's triangulation, track completion and merging, retriangulation and filtering, and
 bundle adjustment), batched in PyTorch, with its own Levenberg-Marquardt bundle adjustment in place of
 Ceres. The results are nearly the same, not identical: decisions COLMAP takes one keypoint at a time are
-taken for all keypoints at once, in a way that reproduces COLMAP's order, and new points are triangulated
+taken for all keypoints at once, in a way that reproduces COLMAP's order (`batched_triangulation=False`
+triangulates image by image instead: slower, with nearly the same points), and new points are triangulated
 from two-view hypotheses with a least-squares refit instead of COLMAP's estimator. The differences are
 listed in [`keystone/gpu/rounds.py`](keystone/gpu/rounds.py).
 

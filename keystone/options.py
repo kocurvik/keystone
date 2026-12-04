@@ -42,6 +42,9 @@ class RefinementOptions:
     # images with no matches between them, cameras of different models) and a GPU out of memory fall back to
     # the CPU.
     backend: str = "auto"
+    # GPU backend: triangulate all images in one step (nearly the same points as image by image, as COLMAP,
+    # several times faster), or image by image (False).
+    batched_triangulation: bool = True
     num_rounds: int = 5
     num_inner_iterations: int = 5  # Iterations of the inner loop of a round.
     min_observation_change: float = 0.001  # The inner loop stops below this fraction of changed observations.

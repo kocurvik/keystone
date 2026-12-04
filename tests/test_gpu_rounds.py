@@ -40,15 +40,15 @@ def test_auto_uses_the_gpu():
     assert result.report["backend"] == "gpu"
 
 
-@pytest.mark.parametrize("batch", [1, 3])
-def test_image_batches_give_nearly_the_same_points(monkeypatch, batch):
+def test_batched_triangulation_gives_nearly_the_same_points():
     """Triangulating all images in one step reproduces COLMAP's image-by-image order (see rounds.py)."""
-    reference, _ = refine(backend="gpu", num_rounds=1)
-    monkeypatch.setattr(rounds, "IMAGE_BATCH", batch)
-    result, error = refine(backend="gpu", num_rounds=1)
+    batched, _ = refine(backend="gpu", num_rounds=1)
+    by_image, error = refine(backend="gpu", num_rounds=1, batched_triangulation=False)
+    assert batched.report["options"]["batched_triangulation"]
+    assert not by_image.report["options"]["batched_triangulation"]
     assert error < 0.1
     for key in ("num_points", "num_observations"):
-        assert abs(result.report[key] / reference.report[key] - 1) < 0.01, (key, batch)
+        assert abs(by_image.report[key] / batched.report[key] - 1) < 0.01, key
 
 
 def test_the_seed_changes_little(monkeypatch):
