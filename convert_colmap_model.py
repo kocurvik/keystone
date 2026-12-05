@@ -63,7 +63,7 @@ def main():
             poses, intrinsics, distortion = read_model(scene, model)
             calibration = (np.nan_to_num(intrinsics), distortion) if args.calibrated else None
             with result.scene(scene) as group:
-                write_cameras(group, poses, intrinsics, scene.image_sizes, calibration=calibration)
+                write_cameras(group, poses, intrinsics, scene.image_sizes, calibration=calibration, source="colmap")
             registered = np.isfinite(poses).all(axis=(1, 2))
             print(f"{scene.name}: {registered.sum()}/{len(registered)} images registered")
 

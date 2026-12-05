@@ -64,10 +64,13 @@ def verify_pair(points1, points2, matches, cameras, seed):
     return matches[inliers]
 
 
-def build_reconstruction(predictions, matches, camera_model, shared_camera):
-    """Cameras at their initial poses, and the correspondence graph of the verified matches.
+def verify_matches(predictions, matches, camera_model, shared_camera):
+    """Initial cameras of a scene and its verified matches; shared by the CPU and GPU backends.
 
-    Images without an initial pose are added unregistered, with the median initial intrinsics.
+    Returns a dict: names, sizes (N, 2) as (height, width), calibrated, poses (N, 4, 4) camera-to-world
+    (NaN without an initial pose), groups (camera index per image), params (cameras, model parameters),
+    keypoints (list of (n_i, 2) arrays), verified (list of (i, j, inlier matches)), num_pairs.
+    Images without an initial pose take the median initial intrinsics.
     """
     names = tuple(matches["image_names"].asstr()[:])
     sizes = np.asarray(matches["original_image_sizes"])
@@ -83,28 +86,12 @@ def build_reconstruction(predictions, matches, camera_model, shared_camera):
             known = np.asarray(predictions["input_distortion"])[[rows[name] for name in names]]
             distortion[groups] = known
         params = np.column_stack((params, distortion))
-
-    reconstruction = pycolmap.Reconstruction()
-    graph = pycolmap.CorrespondenceGraph()
-    keypoints = {}
-    for index, name in enumerate(names):
-        image_id, camera_id = index + 1, int(groups[index]) + 1
-        if camera_id not in reconstruction.cameras:
-            height, width = map(int, sizes[index])
-            reconstruction.add_camera_with_trivial_rig(pycolmap.Camera(
-                camera_id=camera_id, model=camera_model, width=width, height=height,
-                params=params[groups[index]], has_prior_focal_length=True))
-        keypoints[index] = np.asarray(matches[f"features/{index}/feats"], dtype=np.float64)
-        image = pycolmap.Image(name=name, image_id=image_id, camera_id=camera_id, keypoints=keypoints[index])
-        if np.isfinite(poses[index]).all():
-            reconstruction.add_image_with_trivial_frame(image, pycolmap.Rigid3d(poses[index, :3]).inverse())
-        else:
-            reconstruction.add_image_with_trivial_frame(image)
-        graph.add_image(image_id, len(keypoints[index]))
+    params = params.astype(np.float64)
+    keypoints = [np.asarray(matches[f"features/{index}/feats"], dtype=np.float64) for index in range(len(names))]
 
     def poselib_camera(index):
-        camera = reconstruction.cameras[int(groups[index]) + 1]
-        return dict(model=camera.model.name, width=camera.width, height=camera.height, params=list(camera.params))
+        height, width = map(int, sizes[index])
+        return dict(model=camera_model, width=width, height=height, params=list(params[groups[index]]))
 
     pairs = sorted(tuple(map(int, pair.attrs["image_indices"])) for pair in matches["matches"].values())
 
@@ -114,18 +101,45 @@ def build_reconstruction(predictions, matches, camera_model, shared_camera):
         cameras = (poselib_camera(i), poselib_camera(j)) if calibrated else None
         return verify_pair(keypoints[i], keypoints[j], pair_matches, cameras, seed)
 
-    num_verified = 0
+    verified = []
     with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as executor:  # PoseLib releases the GIL.
         for (i, j), inliers in zip(pairs, executor.map(verify, enumerate(pairs))):
-            if inliers is None:
-                continue
-            geometry = pycolmap.TwoViewGeometry()
-            geometry.config = pycolmap.TwoViewGeometryConfiguration.UNCALIBRATED
-            geometry.inlier_matches = inliers.astype(np.uint32)
-            graph.add_two_view_geometry(i + 1, j + 1, geometry)
-            num_verified += 1
+            if inliers is not None:
+                verified.append((i, j, inliers))
+    return dict(names=names, sizes=sizes, calibrated=calibrated, poses=poses, groups=groups, params=params,
+                keypoints=keypoints, verified=verified, num_pairs=len(pairs))
+
+
+def build_reconstruction(predictions, matches, camera_model, shared_camera):
+    """Cameras at their initial poses, and the correspondence graph of the verified matches.
+
+    Images without an initial pose are added unregistered, with the median initial intrinsics.
+    """
+    scene = verify_matches(predictions, matches, camera_model, shared_camera)
+    groups, params, sizes, poses = scene["groups"], scene["params"], scene["sizes"], scene["poses"]
+    reconstruction = pycolmap.Reconstruction()
+    graph = pycolmap.CorrespondenceGraph()
+    for index, name in enumerate(scene["names"]):
+        image_id, camera_id = index + 1, int(groups[index]) + 1
+        if camera_id not in reconstruction.cameras:
+            height, width = map(int, sizes[index])
+            reconstruction.add_camera_with_trivial_rig(pycolmap.Camera(
+                camera_id=camera_id, model=camera_model, width=width, height=height,
+                params=params[groups[index]], has_prior_focal_length=True))
+        keypoints = scene["keypoints"][index]
+        image = pycolmap.Image(name=name, image_id=image_id, camera_id=camera_id, keypoints=keypoints)
+        if np.isfinite(poses[index]).all():
+            reconstruction.add_image_with_trivial_frame(image, pycolmap.Rigid3d(poses[index, :3]).inverse())
+        else:
+            reconstruction.add_image_with_trivial_frame(image)
+        graph.add_image(image_id, len(keypoints))
+    for i, j, inliers in scene["verified"]:
+        geometry = pycolmap.TwoViewGeometry()
+        geometry.config = pycolmap.TwoViewGeometryConfiguration.UNCALIBRATED
+        geometry.inlier_matches = inliers.astype(np.uint32)
+        graph.add_two_view_geometry(i + 1, j + 1, geometry)
     graph.finalize()
-    return reconstruction, graph, dict(num_pairs=len(pairs), num_verified_pairs=num_verified)
+    return reconstruction, graph, dict(num_pairs=scene["num_pairs"], num_verified_pairs=len(scene["verified"]))
 
 
 def connected_components(graph):

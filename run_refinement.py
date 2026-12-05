@@ -2,6 +2,8 @@
 
 Reads <output>/<dataset>_<model>.h5 and <output>/<dataset>_matches.h5; writes
 <output>/<dataset>_<model>_refined.h5 and a COLMAP model per scene in <output>/<dataset>_<model>_refined/.
+--device cuda runs the PyTorch port of the refinement on the GPU (keystone/gpu); the default is the COLMAP
+backend on the CPU.
 """
 
 import argparse
@@ -12,7 +14,6 @@ import h5py
 from keystone.config import load_config
 from keystone.datasets import load_scenes
 from keystone.io import ResultFile, write_reconstruction
-from keystone.refinement import refine_scene
 
 
 LOGGER = logging.getLogger(__name__)
@@ -23,7 +24,14 @@ def main():
     parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. configs/eth3d.yaml")
     parser.add_argument("--model", required=True, help="Initialization to refine, e.g. pi3x")
     parser.add_argument("--overwrite", action="store_true", help="Recompute scenes that are already saved")
+    parser.add_argument("--device", default="cpu", help="cpu (COLMAP backend) or cuda (PyTorch port on the GPU)")
     args = parser.parse_args()
+    if args.device == "cpu":
+        from keystone.refinement import refine_scene
+    else:
+        from functools import partial
+        from keystone.gpu.refinement import refine_scene
+        refine_scene = partial(refine_scene, device=args.device)
     logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(message)s")
     config = load_config(args.config)
     output = config.refined_path(args.model)

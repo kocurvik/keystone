@@ -5,8 +5,9 @@ image sizes are (height, width), keypoints are xy in original image pixels.
 
 Datasets of a scene group:
 - Initial cameras: image_names, cam_poses (N, 4, 4), intrinsics (N, 3, 3) in model-input pixels,
-  image_transforms (N, 3, 3) from original to model-input pixels, original_image_sizes; with known calibration
-  also input_intrinsics and input_distortion in original pixels. Images without a camera have NaN poses.
+  image_transforms (N, 3, 3) from original to model-input pixels, original_image_sizes (height, width); with
+  known calibration also input_intrinsics and input_distortion in original pixels. Attribute source:
+  feed-forward or colmap. Images without a camera have NaN poses.
 - Matches: image_names, original_image_sizes, features/<i>/feats (K, 2) keypoints, matches/<i>_<j>/matches
   (M, 2) keypoint indices with the attribute image_indices.
 - Refined cameras: image_names, cam_poses, intrinsics and distortion in original pixels, num_observations.
@@ -55,11 +56,12 @@ class ResultFile:
         self.file.flush()
 
 
-def write_cameras(group, poses, intrinsics, sizes, transforms=None, calibration=None):
-    """Feed-forward cameras of a scene. Intrinsics are in prediction pixels; transforms map original
-    to prediction pixels. calibration: known (intrinsics, distortion) in original pixels."""
+def write_cameras(group, poses, intrinsics, sizes, transforms=None, calibration=None, source="feed-forward"):
+    """Initial cameras of a scene. Intrinsics are in prediction pixels; transforms map original
+    to prediction pixels. calibration: known (intrinsics, distortion) in original pixels. source:
+    "feed-forward" (the refinement starts the principal point at the image center) or "colmap"."""
     group.attrs.update(pose_convention="camera_to_world, OpenCV (right, down, forward)",
-                       intrinsics_space="prediction pixels")
+                       intrinsics_space="prediction pixels", source=source)
     group.create_dataset("cam_poses", data=np.asarray(poses, dtype=np.float32))
     group.create_dataset("intrinsics", data=np.asarray(intrinsics, dtype=np.float32))
     group.create_dataset("original_image_sizes", data=np.asarray(sizes), dtype="int32")

@@ -21,4 +21,8 @@ def create_model(name):
     if name == "vggt_mu":
         from keystone.models.vggt_mu import VGGTMu
         return VGGTMu()
-    raise ValueError(f"Unknown model {name!r}; choose from pi3x, pi3x_calib, dvlt, vggt_omega, vggt_mu")
+    if name in ("solv3r", "solv3r_streaming"):
+        from keystone.models.solv3r import Solv3R
+        return Solv3R(streaming=name == "solv3r_streaming")
+    raise ValueError(f"Unknown model {name!r}; choose from pi3x, pi3x_calib, dvlt, vggt_omega, vggt_mu, solv3r, "
+                     "solv3r_streaming")
