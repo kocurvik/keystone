@@ -1,13 +1,12 @@
 # Keystone
 
 **Keystone: Proper Refinement Matters More Than Accurate SfM Initialization**<br>
-Sithu Aung, Viktor Kocur, Yaqing Ding, Torsten Sattler, Zuzana Kukelova
-
-[Paper](https://arxiv.org/abs/2611.39121) | [Project page](https://keystone-refine.github.io/)
+Sithu Aung, Viktor Kocur, Yaqing Ding, Torsten Sattler, Zuzana Kukelova<br>
+[Paper](https://arxiv.org/abs/2611.39121) | [Project page](https://keystone-refine.github.io/)<br>
+<p align="center"><img alt="Overview of Keystone: initial cameras from a feed-forward network (in two interleaved partitions of chunks for large scenes, aligned by similarity averaging) or from SfM or a hybrid method, then rounds of triangulation, bundle adjustment and track updates" src="assets/overview.png"></p>
 
 Keystone refines the cameras of an existing reconstruction. It takes initial poses and intrinsics from
 any source:
-
 - feed-forward models: [Pi3X](https://github.com/yyfz/Pi3), [DVLT](https://github.com/nv-tlabs/dvlt),
   [VGGT-Ω](https://github.com/facebookresearch/vggt-omega), [VGGT-μ](https://github.com/davnords/vggt-mu),
   [Solv3R](https://github.com/ubc-vision/solv3r) (run by this code);
