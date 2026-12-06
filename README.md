@@ -2,7 +2,7 @@
 
 **Keystone: Proper Refinement Matters More Than Accurate SfM Initialization**<br>
 Sithu Aung, Viktor Kocur, Yaqing Ding, Torsten Sattler, Zuzana Kukelova<br>
-[Paper](https://arxiv.org/abs/2611.39121) | [Project page](https://keystone-refine.github.io/)<br>
+[Paper](https://arxiv.org/abs/2611.39121) | [Project page](https://keystone-refine.github.io/) | [Quick start](#quick-start) | [Documentation](API.md)<br>
 <p align="center"><img alt="Overview of Keystone: initial cameras from a feed-forward network (in two interleaved partitions of chunks for large scenes, aligned by similarity averaging) or from SfM or a hybrid method, then rounds of triangulation, bundle adjustment and track updates" src="assets/overview.png"></p>
 
 Keystone refines the cameras of an existing reconstruction. It takes initial poses and intrinsics from
@@ -29,13 +29,13 @@ This repository holds the method as a Python package, `keystone_sfm`, with the c
 
 - **2026-12-06** The `keystone_sfm` package: a Python API and the `keystone` command, all COLMAP camera
   models, other matchers, config files ([API.md](API.md)). The GPU refinement is about twice as fast as before.
+- **2026-12-05** GPU refinement with `--device cuda`: nearly the same results, 2 to 22 times faster
+  ([CPU or GPU](#cpu-or-gpu)).
 - **2026-12-04** Predicted principal points now start at the image center, which fixes DVLT and Solv3R on
   RD-Bench (AUC@3° 57.1 → 81.9 and 63.5 → 82.6).
-- **2026-12-04** GPU refinement with `--device cuda`: nearly the same results, 2 to 22 times faster
-  ([CPU or GPU](#cpu-or-gpu)).
-- **2026-12-04** [Solv3R](https://github.com/ubc-vision/solv3r) as a feed-forward model (`solv3r`, and
+- **2026-12-03** [Solv3R](https://github.com/ubc-vision/solv3r) as a feed-forward model (`solv3r`, and
   `solv3r_streaming` for whole videos).
-- **2026-12-03** [VGGT-μ](https://github.com/davnords/vggt-mu) as a feed-forward model (`vggt_mu`), and the
+- **2026-12-02** [VGGT-μ](https://github.com/davnords/vggt-mu) as a feed-forward model (`vggt_mu`), and the
   `*_one_pass` configs that predict each video in one pass instead of in chunks.
 - **2026-12-01** Code release.
 
