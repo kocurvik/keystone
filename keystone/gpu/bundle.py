@@ -39,6 +39,20 @@ def inverse3(m):
     return co / det[:, None, None]
 
 
+def mm(a, b):
+    """a @ b for batches of tiny matrices (n, m, k) x (n, k, p), summed term by term over k: batched cuBLAS
+    calls of such sizes are several times slower than a broadcast multiply-add."""
+    out = a[:, :, :1] * b[:, :1, :]
+    for i in range(1, a.shape[2]):
+        out = out.addcmul_(a[:, :, i:i + 1], b[:, i:i + 1, :])
+    return out
+
+
+def mv(a, v):
+    """a @ v for batches of tiny matrices (n, m, k) and vectors (n, k)."""
+    return (a * v[:, None, :]).sum(-1)
+
+
 def direct_max_size(device):
     """Largest reduced camera system solved densely: 25k parameters on 40 GB, 47k on 141 GB."""
     if device.type != "cuda":
@@ -114,7 +128,7 @@ class Problem:
         s = self.state
         r = rotation[self.images]
         point = xyz[self.point_index]
-        rotated = (r @ point[..., None])[..., 0]
+        rotated = mv(r, point)
         in_camera = rotated + translation[self.images]
         result = s.model.project(params[self.cameras], in_camera, jacobians)
         pixels, valid = result[0], result[1]
@@ -126,8 +140,8 @@ class Problem:
         d_point, d_params = result[2], result[3]
         weight = (1 + squared) ** -0.25  # sqrt(rho'(s))
         residuals = residuals * weight[:, None]
-        j_point = d_point @ r * weight[:, None, None]
-        j_pose = torch.cat((d_point @ -skew(rotated), d_point), -1)
+        j_point = mm(d_point, r) * weight[:, None, None]
+        j_pose = torch.cat((mm(d_point, -skew(rotated)), d_point), -1)
         j_camera = torch.cat((j_pose, d_params[:, :, self.free_params]), -1) * weight[:, None, None]
         return cost, residuals, j_camera, j_point
 
@@ -136,14 +150,12 @@ class Problem:
     def normal_equations(self, residuals, j_camera, j_point):
         n = self.size + 1
         index = self.obs_index
-        g_y = residuals.new_zeros(n).index_add_(0, index.reshape(-1),
-                                                (j_camera.transpose(1, 2) @ residuals[..., None]).reshape(-1))
-        g_x = residuals.new_zeros(self.num_points, 3).index_add_(
-            0, self.point_index, (j_point.transpose(1, 2) @ residuals[..., None])[..., 0])
-        v = residuals.new_zeros(self.num_points, 3, 3).index_add_(
-            0, self.point_index, j_point.transpose(1, 2) @ j_point)
-        w = j_camera.transpose(1, 2) @ j_point  # (O, D, 3)
-        u_blocks = j_camera.transpose(1, 2) @ j_camera  # (O, D, D)
+        j_camera_t, j_point_t = j_camera.transpose(1, 2), j_point.transpose(1, 2)
+        g_y = residuals.new_zeros(n).index_add_(0, index.reshape(-1), mv(j_camera_t, residuals).reshape(-1))
+        g_x = residuals.new_zeros(self.num_points, 3).index_add_(0, self.point_index, mv(j_point_t, residuals))
+        v = residuals.new_zeros(self.num_points, 3, 3).index_add_(0, self.point_index, mm(j_point_t, j_point))
+        w = mm(j_camera_t, j_point)  # (O, D, 3)
+        u_blocks = mm(j_camera_t, j_camera)  # (O, D, D)
         diag_y = residuals.new_zeros(n).index_add_(0, index.reshape(-1),
                                                    torch.diagonal(u_blocks, dim1=1, dim2=2).reshape(-1))
         return dict(g_y=g_y[:-1], g_x=g_x, v=v, w=w, u_blocks=u_blocks, diag_y=diag_y[:-1],
@@ -163,8 +175,8 @@ class Problem:
         if not bool(torch.isfinite(v_inv).all()):
             return None
         g_y, g_x, w = system["g_y"], system["g_x"], system["w"]
-        v_inv_g = (v_inv @ g_x[..., None])[..., 0]  # (P, 3)
-        rhs = -g_y + self._scatter_y((w @ v_inv_g[self.point_index][..., None])[..., 0])
+        v_inv_g = mv(v_inv, g_x)  # (P, 3)
+        rhs = -g_y + self._scatter_y(mv(w, v_inv_g[self.point_index]))
         delta_y = None
         if self.direct:
             try:
@@ -179,9 +191,9 @@ class Problem:
         if delta_y is None or not bool(torch.isfinite(delta_y).all()):
             return None
         padded = torch.cat((delta_y, delta_y.new_zeros(1)))
-        wt_dy = (w.transpose(1, 2) @ padded[self.obs_index][..., None])[..., 0]
+        wt_dy = mv(w.transpose(1, 2), padded[self.obs_index])
         sum_wt_dy = torch.zeros_like(g_x).index_add_(0, self.point_index, wt_dy)
-        delta_x = (v_inv @ (-g_x - sum_wt_dy)[..., None])[..., 0]
+        delta_x = mv(v_inv, -g_x - sum_wt_dy)
         return delta_y, delta_x
 
     def _scatter_y(self, values):
@@ -216,20 +228,23 @@ class Problem:
         size = w.shape[1]
         num_images = self.state.num_images
         pair_a, pair_b, pair_slot = self._pairs()
-        w_v = w @ v_inv[self.point_index]  # (O, D, 3)
+        w_t = w.transpose(1, 2)
+        w_v = mm(w, v_inv[self.point_index])  # (O, D, 3)
         diagonal = w.new_zeros(num_images, size, size).index_add_(
-            0, self.images, system["u_blocks"] - w_v @ w.transpose(1, 2))
+            0, self.images, system["u_blocks"] - mm(w_v, w_t))
         slots = w.new_zeros(len(self.slot_keys), size, size)
         step = max(1, PAIR_BUDGET // size ** 2)
         for start in range(0, len(pair_a), step):
             a, b = pair_a[start:start + step], pair_b[start:start + step]
-            slots.index_add_(0, pair_slot[start:start + step], -(w_v[a] @ w[b].transpose(1, 2)))
+            slots.index_add_(0, pair_slot[start:start + step], mm(w_v[a], w_t[b]), alpha=-1.0)
         s = torch.zeros(n * n, dtype=w.dtype, device=w.device)
-        rows = self.image_rows
-        first, second = self.slot_keys // num_images, self.slot_keys % num_images
-        for rows_a, rows_b, blocks in ((rows, rows, diagonal), (rows[first], rows[second], slots),
-                                       (rows[second], rows[first], slots.transpose(1, 2))):
-            s.index_add_(0, (rows_a[:, :, None] * n + rows_b[:, None, :]).reshape(-1), blocks.reshape(-1))
+        if not hasattr(self, "dense_index"):  # Fixed during a bundle adjustment.
+            rows = self.image_rows
+            first, second = self.slot_keys // num_images, self.slot_keys % num_images
+            self.dense_index = [(rows_a[:, :, None] * n + rows_b[:, None, :]).reshape(-1) for rows_a, rows_b in
+                                ((rows, rows), (rows[first], rows[second]), (rows[second], rows[first]))]
+        for index, blocks in zip(self.dense_index, (diagonal, slots, slots.transpose(1, 2))):
+            s.index_add_(0, index, blocks.reshape(-1))
         s = s.reshape(n, n)[:-1, :-1]
         s.diagonal().add_(damp_y)
         factor, info = torch.linalg.cholesky_ex(s)
@@ -240,15 +255,16 @@ class Problem:
     def _solve_iterative(self, system, damp_y, v_inv, rhs):
         """Conjugate gradients on the implicit Schur complement with a block-diagonal preconditioner."""
         index, w, u_blocks = self.obs_index, system["w"], system["u_blocks"]
+        w_t = w.transpose(1, 2)
 
         def apply(x):
             padded = torch.cat((x, x.new_zeros(1)))
             local = padded[index]
-            out = self._scatter_y((u_blocks @ local[..., None])[..., 0]) + damp_y * x
+            out = self._scatter_y(mv(u_blocks, local)) + damp_y * x
             wt = torch.zeros(self.num_points, 3, dtype=x.dtype, device=x.device).index_add_(
-                0, self.point_index, (w.transpose(1, 2) @ local[..., None])[..., 0])
-            y = (v_inv @ wt[..., None])[..., 0]
-            return out - self._scatter_y((w @ y[self.point_index][..., None])[..., 0])
+                0, self.point_index, mv(w_t, local))
+            y = mv(v_inv, wt)
+            return out - self._scatter_y(mv(w, y[self.point_index]))
 
         precond = self._block_jacobi(u_blocks, w, v_inv, damp_y)
         x = torch.zeros_like(rhs)
@@ -289,7 +305,7 @@ class Problem:
             unique, inverse = torch.unique(key, return_inverse=True)
             aggregated = w.new_zeros(len(unique), width, 3).index_add_(0, inverse, w[:, part])
             point, block = unique // num_blocks, unique % num_blocks
-            full.index_add_(0, block, -(aggregated @ v_inv[point] @ aggregated.transpose(1, 2)))
+            full.index_add_(0, block, mm(mm(aggregated, v_inv[point]), aggregated.transpose(1, 2)), alpha=-1.0)
             valid = rows_of_block < n
             full.diagonal(dim1=1, dim2=2).add_(torch.where(valid, damp_y[rows_of_block.clamp_max(n - 1)],
                                                            torch.zeros_like(full[:, 0])))
@@ -301,7 +317,7 @@ class Problem:
             padded = torch.cat((r, r.new_zeros(1)))
             out = torch.zeros_like(padded)
             for inverse, rows, valid in inverses:
-                values = (inverse @ (padded[rows] * valid)[..., None])[..., 0] * valid
+                values = mv(inverse, padded[rows] * valid) * valid
                 out.index_add_(0, rows.reshape(-1), values.reshape(-1))
             return out[:-1]
 
@@ -340,11 +356,12 @@ def bundle_adjust(state, free_params, constant_pose, fixed_translation=(), const
         invalid_steps = 0
         delta_y, delta_x = step
         padded = torch.cat((delta_y, delta_y.new_zeros(1)))
-        j_delta = (j_camera @ padded[problem.obs_index][..., None])[..., 0] + \
-            (j_point @ delta_x[problem.point_index][..., None])[..., 0]
+        j_delta = mv(j_camera, padded[problem.obs_index]) + mv(j_point, delta_x[problem.point_index])
         model_change = -float(((residuals * j_delta).sum() + 0.5 * (j_delta * j_delta).sum()))
         candidate = problem.plus(values, delta_y, delta_x)
-        new_cost = float(problem.evaluate(candidate))
+        # Evaluated with its Jacobians: steps are almost always accepted, and the next iteration needs them.
+        evaluated = problem.evaluate(candidate, jacobians=True)
+        new_cost = float(evaluated[0])
         if not math.isfinite(new_cost):
             radius /= decrease_factor
             decrease_factor *= 2
@@ -356,7 +373,7 @@ def bundle_adjust(state, free_params, constant_pose, fixed_translation=(), const
             values = candidate
             radius = min(radius / max(1 / 3, 1 - (2 * quality - 1) ** 3), 1e16)
             decrease_factor = 2.0
-            cost, residuals, j_camera, j_point = problem.evaluate(values, jacobians=True)
+            cost, residuals, j_camera, j_point = evaluated
             system = problem.normal_equations(residuals, j_camera, j_point)
             if max(float(system["g_y"].abs().max()) if problem.size else 0.0,
                    float(system["g_x"].abs().max())) <= gradient_tolerance:

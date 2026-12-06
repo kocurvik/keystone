@@ -61,7 +61,7 @@ class CameraModel:
         zero = torch.zeros_like(u)
         d_uv = torch.stack((torch.stack((inv, zero, -u * inv), -1), torch.stack((zero, inv, -v * inv), -1)), 1)
         d_dist = torch.stack((torch.stack((fx * duu, fx * duv), -1), torch.stack((fy * dvu, fy * dvv), -1)), 1)
-        d_point = d_dist @ d_uv
+        d_point = d_dist[:, :, :1] * d_uv[:, :1, :] + d_dist[:, :, 1:] * d_uv[:, 1:, :]  # d_dist @ d_uv
         d_params = points.new_zeros(n, 2, self.num_params)
         if len(self.focal) == 1:
             d_params[:, 0, self.focal[0]], d_params[:, 1, self.focal[0]] = ud, vd

@@ -215,7 +215,7 @@ class SceneState:
         """Squared reprojection errors in pixels (COLMAP's CalculateSquaredReprojectionError: max if the
         point is not in front of the camera)."""
         images = self.image_of[keypoints]
-        in_camera = (self.rotation[images] @ points_xyz[..., None])[..., 0] + self.translation[images]
+        in_camera = (self.rotation[images] * points_xyz[:, None, :]).sum(-1) + self.translation[images]
         pixels, valid = self.model.project(self.params[self.camera[images]], in_camera)
         errors = ((pixels - self.xy[keypoints]) ** 2).sum(-1)
         return torch.where(valid, errors, torch.full_like(errors, float("inf")))
@@ -224,7 +224,7 @@ class SceneState:
         """COLMAP's CalculateAngularReprojectionError (pi where the ray is invalid)."""
         rays, valid = self.rays()
         images = self.image_of[keypoints]
-        in_camera = (self.rotation[images] @ points_xyz[..., None])[..., 0] + self.translation[images]
+        in_camera = (self.rotation[images] * points_xyz[:, None, :]).sum(-1) + self.translation[images]
         cosine = (rays[keypoints] * in_camera).sum(-1) / in_camera.norm(dim=-1)
         errors = torch.arccos(torch.clamp(cosine, -1.0, 1.0))
         return torch.where(valid[keypoints], errors, torch.full_like(errors, torch.pi))

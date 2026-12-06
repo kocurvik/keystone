@@ -20,6 +20,7 @@ SAMPLED_PAIRS = 256
 LOCAL_ITERATIONS = 10  # COLMAP's kMaxNumLocalTrials.
 ELEMENT_BUDGET = 2 ** 24  # Hypothesis-member pairs evaluated at once.
 JACOBI_SWEEPS = 12
+EIGH_BATCH = 2 ** 14
 JACOBI_ROUNDS = (((0, 1), (2, 3)), ((0, 2), (1, 3)), ((0, 3), (1, 2)))  # Disjoint pairs rotate together.
 
 
@@ -27,6 +28,11 @@ def _pair_table(count, device):
     """All pairs (i < j) of count members, ordered by j, so that the first n(n-1)/2 are the pairs of n."""
     pairs = [(i, j) for j in range(count) for i in range(j)]
     return torch.tensor(pairs, dtype=torch.long, device=device).reshape(-1, 2)
+
+
+def _mm(a, b):
+    """a @ b for batches of 4x4 matrices, as a broadcast product (faster than batched cuBLAS at this size)."""
+    return (a[:, :, :, None] * b[:, None, :, :]).sum(2)
 
 
 def jacobi_eigen(matrices):
@@ -58,16 +64,34 @@ def jacobi_eigen(matrices):
                 rotation[:, 4 * p + q] = s
                 rotation[:, 4 * q + p] = -s
             rotation = rotation.reshape(n, 4, 4)
-            a = rotation.transpose(1, 2) @ a @ rotation
-            v = v @ rotation
+            a = _mm(_mm(rotation.transpose(1, 2), a), rotation)
+            v = _mm(v, rotation)
     return torch.diagonal(a, dim1=1, dim2=2).reshape(shape[:-1]), v.reshape(shape)
 
 
+def _smallest(matrices):
+    """Homogeneous eigenvectors of the smallest eigenvalues of (n, 4, 4) symmetric matrices."""
+    try:
+        return torch.linalg.eigh(matrices)[1][..., 0]
+    except torch.linalg.LinAlgError:  # cuSOLVER did not converge: Jacobi rotations for this batch.
+        values, vectors = jacobi_eigen(matrices)
+        smallest = values.argmin(-1)
+        return torch.gather(vectors, -1, smallest[:, None, None].expand(-1, 4, 1))[..., 0]
+
+
 def smallest_eigenvector(matrices):
-    """Eigenvector of the smallest eigenvalue of symmetric (..., 4, 4) matrices, dehomogenized; and ok."""
-    values, vectors = jacobi_eigen(matrices)
-    smallest = values.argmin(-1)
-    homogeneous = torch.gather(vectors, -1, smallest[..., None, None].expand(*vectors.shape[:-1], 1))[..., 0]
+    """Eigenvector of the smallest eigenvalue of symmetric (..., 4, 4) matrices, dehomogenized; and ok.
+
+    torch.linalg.eigh in batches of EIGH_BATCH (cuSOLVER's batched solver rejects 32k matrices and more); much
+    faster than jacobi_eigen, which takes thousands of small kernels, and equal to ~1e-10. Matrices that are not
+    finite give not ok."""
+    shape = matrices.shape[:-2]
+    flat = matrices.reshape(-1, 4, 4)
+    finite = torch.isfinite(flat).all(-1).all(-1)
+    flat = torch.where(finite[:, None, None], flat, torch.eye(4, dtype=flat.dtype, device=flat.device))
+    homogeneous = torch.cat([_smallest(flat[start:start + EIGH_BATCH])
+                             for start in range(0, len(flat), EIGH_BATCH)]) if len(flat) else flat[:, 0]
+    homogeneous = torch.where(finite[:, None], homogeneous, torch.zeros_like(homogeneous)).reshape(*shape, 4)
     ok = homogeneous[..., 3] != 0
     w = torch.where(ok, homogeneous[..., 3], torch.ones_like(homogeneous[..., 3]))
     return homogeneous[..., :3] / w[..., None], ok
@@ -81,7 +105,7 @@ def triangulate_two(projections1, projections2, rays1, rays2):
                         p1[..., 1:] * projections1[..., 2, :] - projections1[..., 1, :],
                         p2[..., :1] * projections2[..., 2, :] - projections2[..., 0, :],
                         p2[..., 1:] * projections2[..., 2, :] - projections2[..., 1, :]), -2)
-    return smallest_eigenvector(rows.transpose(-1, -2) @ rows)
+    return smallest_eigenvector((rows[..., :, :, None] * rows[..., :, None, :]).sum(-3))  # rows^T rows
 
 
 def positive_depth(projections, points):
@@ -101,7 +125,7 @@ def triangulation_angle(center1, center2, points):
 
 def angular_errors(projections, rays, points):
     """COLMAP's CalculateAngularReprojectionError: angle between a ray and its camera-frame point."""
-    in_camera = (projections[..., :3] @ points[..., None])[..., 0] + projections[..., 3]
+    in_camera = (projections[..., :3] * points[..., None, :]).sum(-1) + projections[..., 3]
     cosine = (rays * in_camera).sum(-1) / in_camera.norm(dim=-1)
     return torch.arccos(torch.clamp(cosine, -1.0, 1.0))
 
@@ -194,9 +218,10 @@ def _estimate(sets, max_error, min_angle, generator):
         if not bool(active.any()):
             break
         use = inliers & active[sets.set_of]
-        terms = p[use] - r[use][:, :, None] * (r[use][:, None, :] @ p[use])
+        p_use, r_use = p[use], r[use]
+        terms = p_use - r_use[:, :, None] * (r_use[:, :, None] * p_use).sum(1, keepdim=True)
         matrices = torch.zeros(num_sets, 4, 4, dtype=p.dtype, device=device).index_add_(
-            0, sets.set_of[use], terms.transpose(1, 2) @ terms)
+            0, sets.set_of[use], (terms[:, :, :, None] * terms[:, :, None, :]).sum(1))
         local, local_ok = smallest_eigenvector(matrices)
         bad_depth = use & ~positive_depth(p, local[sets.set_of])
         local_ok &= torch.bincount(sets.set_of[bad_depth], minlength=num_sets) == 0
