@@ -56,15 +56,12 @@ git clone https://github.com/sithu31296/keystone.git && cd keystone
 pip install -e .
 ```
 
-Add the feed-forward models you want to start from:
+Add the feed-forward models you want to start from. They are not on PyPI; `keystone-models` installs them
+from GitHub without touching torch or the other packages of the environment (pip `--no-deps`):
 
 ```bash
-pip install git+https://github.com/yyfz/Pi3.git --no-deps                      # pi3x
-pip install git+https://github.com/facebookresearch/vggt-omega.git --no-deps   # vggt_omega
-pip install git+https://github.com/davnords/vggt-mu.git --no-deps              # vggt_mu
-pip install git+https://github.com/ubc-vision/solv3r.git --no-deps            # solv3r
-pip install git+https://github.com/nv-tlabs/dvlt.git --no-deps                 # dvlt
-pip install hydra-core omegaconf pydantic open3d plotly accelerate             # needed by dvlt
+keystone-models install pi3x dvlt    # pi3x, dvlt, vggt_omega, vggt_mu, solv3r, or all
+keystone-models list                 # which models are installed
 ```
 
 All weights download on first use, except VGGT-Ω: request access on its

@@ -143,6 +143,19 @@ def test_cli_print_config(capsys):
     assert "camera_model: OPENCV" in printed and "num_rounds: 3" in printed and "layout: sequence" in printed
 
 
+def test_keystone_models_command(capsys):
+    from keystone_sfm.install_models import MODELS, main
+    from keystone_sfm.models import FEED_FORWARD_MODELS
+    main(["install", "pi3x_calib", "dvlt", "pi3x", "--dry-run"])  # Prints the pip commands, runs nothing.
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3 and "Pi3.git --no-deps" in lines[0] and "dvlt.git --no-deps" in lines[1]
+    assert "accelerate" in lines[2]
+    main(["list"])
+    assert len(capsys.readouterr().out.splitlines()) == len(MODELS)
+    # Every model of keystone_sfm.models can be installed by its name.
+    assert {name.removesuffix("_streaming") for name in FEED_FORWARD_MODELS} == set(MODELS)
+
+
 def test_report_records_options():
     matches, poses, camera = make_scene("PINHOLE", num_images=4)
     cameras = keystone_sfm.Cameras(matches.image_names, cam_from_world=perturbed(poses), cameras=camera)

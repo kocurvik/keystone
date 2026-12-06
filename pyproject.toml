@@ -44,6 +44,7 @@ test = ["pytest"]
 
 [project.scripts]
 keystone = "keystone_sfm.cli:main"
+keystone-models = "keystone_sfm.install_models:main"
 
 [project.urls]
 Homepage = "https://keystone-refine.github.io/"

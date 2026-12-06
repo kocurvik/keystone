@@ -111,7 +111,8 @@ The model's intrinsics are usually in the pixels of its resized input: bring the
 
 The feed-forward models of the paper are built in: `init="pi3x"` (or `dvlt`, `vggt_omega`, `vggt_mu`, `solv3r`,
 `solv3r_streaming`), or `keystone_sfm.models.predictor(name)` for the predict function itself. Install the
-model's package first (see the README). Their intrinsics start with the principal point at the image center.
+model's package first with `keystone-models install pi3x` (`keystone-models list` shows the
+models). Their intrinsics start with the principal point at the image center.
 `examples/feed_forward.py` runs one: `python examples/feed_forward.py pi3x path/to/images path/to/output`.
 
 ### From an SfM pipeline

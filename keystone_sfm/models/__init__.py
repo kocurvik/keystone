@@ -14,7 +14,20 @@ FEED_FORWARD_MODELS = ("pi3x", "dvlt", "vggt_omega", "vggt_mu", "solv3r", "solv3
 
 def create_model(name):
     """A feed-forward model by name: one of FEED_FORWARD_MODELS, or pi3x_calib (Pi3X conditioned on known
-    intrinsics, whose predict also takes them)."""
+    intrinsics, whose predict also takes them). A model that is not installed says how to install it."""
+    from keystone_sfm.install_models import ALIASES, MODELS
+    try:
+        return load_model(name)
+    except ModuleNotFoundError as error:
+        package = ALIASES.get(name, name)
+        missing = (error.name or "").split(".")[0]
+        if package in MODELS and missing in (MODELS[package][1], *(extra.split("-")[0] for extra in MODELS[package][2])):
+            raise ModuleNotFoundError(f"{name} needs the module {missing!r}: run keystone-models install {package}",
+                                      name=error.name) from error
+        raise
+
+
+def load_model(name):
     if name == "pi3x":
         from keystone_sfm.models.pi3x import Pi3X
         return Pi3X()
