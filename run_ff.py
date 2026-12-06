@@ -6,12 +6,12 @@ import logging
 import numpy as np
 import torch
 
-from keystone.alignment import merge_chunks
-from keystone.chunking import make_chunks
-from keystone.config import load_config
-from keystone.datasets import load_scenes, read_calibration
-from keystone.io import ResultFile, read_descriptors, write_cameras
-from keystone.models import create_model
+from keystone_sfm.alignment import merge_chunks
+from keystone_sfm.chunking import make_chunks
+from benchmark.config import load_config
+from benchmark.datasets import load_scenes, read_calibration
+from benchmark.io import ResultFile, read_descriptors, write_cameras
+from keystone_sfm.models import create_model
 
 
 LOGGER = logging.getLogger(__name__)

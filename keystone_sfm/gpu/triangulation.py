@@ -13,7 +13,7 @@ import math
 
 import torch
 
-from keystone.gpu.cameras import EPSILON
+from keystone_sfm.gpu.cameras import EPSILON
 
 MAX_EXHAUSTIVE = 15  # COLMAP's kExhaustiveSamplingThreshold.
 SAMPLED_PAIRS = 256

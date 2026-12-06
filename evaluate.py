@@ -7,9 +7,9 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from keystone.config import load_config
-from keystone.datasets import load_scenes, read_ground_truth
-from keystone.metrics import evaluate_poses, mpsfm_auc
+from benchmark.config import load_config
+from benchmark.datasets import load_scenes, read_ground_truth
+from benchmark.metrics import evaluate_poses, mpsfm_auc
 
 
 def read_poses(path, config):

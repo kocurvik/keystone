@@ -7,11 +7,13 @@ have two observations in one image after a merge, as in COLMAP. Removed points s
 entries until compact().
 """
 
+import math
+
 import numpy as np
 import pycolmap
 import torch
 
-from keystone.gpu.cameras import CameraModel
+from keystone_sfm.gpu.cameras import CameraModel
 
 
 def so3_exp(omega):
@@ -45,8 +47,13 @@ def expand_segments(ptr, rows):
 
 class SceneState:
     def __init__(self, scene, camera_model, device):
-        """scene: the dict of keystone.refinement.verify_matches."""
+        """scene: a dict with names, sizes (N, 2) heights and widths, poses (N, 4, 4) camera-to-world (NaN
+        without a pose), groups (camera index per image), params (cameras, model parameters), keypoints (per
+        image (n_i, 2)) and verified ((i, j, inlier matches (m, 2)) per image pair, i < j)."""
         self.device = device
+        self.max_angle_error = math.radians(2.0)  # Triangulation thresholds (RefinementOptions' defaults).
+        self.min_triangulation_angle = math.radians(1.5)
+        self.max_reprojection_error = 4.0
         self.names = scene["names"]
         self.model = CameraModel(camera_model)
         f64 = dict(dtype=torch.float64, device=device)
@@ -229,42 +236,76 @@ class SceneState:
         errors = torch.arccos(torch.clamp(cosine, -1.0, 1.0))
         return torch.where(valid[keypoints], errors, torch.full_like(errors, torch.pi))
 
-    # Output ------------------------------------------------------------------------------------------------
+    # Input and output --------------------------------------------------------------------------------------
 
-    def to_reconstruction(self, with_points=True):
-        """A pycolmap Reconstruction with the same camera ids (group + 1) and image ids (index + 1)."""
-        reconstruction = pycolmap.Reconstruction()
+    @classmethod
+    def from_reconstruction(cls, reconstruction, graph, device):
+        """The state of a pycolmap.Reconstruction (cameras of one model, images with their keypoints, poses
+        where registered) and the verified matches of its pycolmap.CorrespondenceGraph. Images in image id
+        order, cameras in camera id order; the reconstruction's 3D points are not used."""
+        image_ids = sorted(reconstruction.images)
+        camera_ids = sorted(reconstruction.cameras)
+        camera_index = {camera_id: index for index, camera_id in enumerate(camera_ids)}
+        image_index = {image_id: index for index, image_id in enumerate(image_ids)}
+        cameras = [reconstruction.cameras[camera_id] for camera_id in camera_ids]
+        sizes, groups, poses, keypoints = [], [], [], []
+        for image_id in image_ids:
+            image = reconstruction.images[image_id]
+            camera = reconstruction.cameras[image.camera_id]
+            sizes.append((camera.height, camera.width))
+            groups.append(camera_index[image.camera_id])
+            poses.append(image.cam_from_world().inverse().matrix() if image.has_pose else np.full((3, 4), np.nan))
+            keypoints.append(np.asarray([point.xy for point in image.points2D], dtype=np.float64).reshape(-1, 2))
+        verified = []
+        for pair_id in graph.image_pairs():
+            first, second = pycolmap.pair_id_to_image_pair(pair_id)
+            if first not in image_index or second not in image_index:
+                continue
+            matches = np.asarray(graph.extract_two_view_geometry(first, second, True).inlier_matches, dtype=np.int64)
+            i, j = image_index[first], image_index[second]
+            if i > j:
+                i, j, matches = j, i, matches[:, ::-1]
+            verified.append((i, j, matches.reshape(-1, 2)))
+        verified.sort(key=lambda pair: pair[:2])
+        poses = np.concatenate([np.asarray(poses), np.tile([[[0, 0, 0, 1.0]]], (len(poses), 1, 1))], axis=1)
+        scene = dict(names=tuple(reconstruction.images[image_id].name for image_id in image_ids),
+                     sizes=np.asarray(sizes, dtype=np.int64).reshape(-1, 2), poses=poses, groups=np.asarray(groups),
+                     params=np.stack([np.asarray(camera.params, dtype=np.float64) for camera in cameras]),
+                     keypoints=keypoints, verified=verified)
+        state = cls(scene, cameras[0].model.name, device)
+        state.image_ids, state.camera_ids = image_ids, camera_ids
+        return state
+
+    def write_to(self, reconstruction):
+        """Write the cameras, poses and 3D points into the reconstruction of from_reconstruction (its earlier
+        points removed; images registered here become registered)."""
         params = self.params.cpu().numpy()
-        widths, heights = self.widths.cpu().numpy(), self.heights.cpu().numpy()
-        cameras = self.camera.cpu().numpy()
+        for index, camera_id in enumerate(self.camera_ids):
+            reconstruction.cameras[camera_id].params = params[index]
         registered = self.registered.cpu().numpy()
         rotation, translation = self.rotation.cpu().numpy(), self.translation.cpu().numpy()
-        xy = self.xy.cpu().numpy()
-        offsets = self.image_offset.cpu().numpy()
-        for index, name in enumerate(self.names):
-            camera_id = int(cameras[index]) + 1
-            if camera_id not in reconstruction.cameras:
-                reconstruction.add_camera_with_trivial_rig(pycolmap.Camera(
-                    camera_id=camera_id, model=self.model.name, width=int(widths[cameras[index]]),
-                    height=int(heights[cameras[index]]), params=params[cameras[index]],
-                    has_prior_focal_length=True))
-            image = pycolmap.Image(name=name, image_id=index + 1, camera_id=camera_id,
-                                   keypoints=xy[offsets[index]:offsets[index + 1]])
-            if registered[index]:
-                pose = pycolmap.Rigid3d(np.column_stack((rotation[index], translation[index])))
-                reconstruction.add_image_with_trivial_frame(image, pose)
-            else:
-                reconstruction.add_image_with_trivial_frame(image)
-        if with_points and self.num_points:
-            self.compact()
-            keypoints, points, ptr = (tensor.cpu().numpy() for tensor in self.observations())
-            images = self.image_of.cpu().numpy()[keypoints]
-            local = keypoints - offsets[images]
-            xyz = self.xyz.cpu().numpy()
-            color = np.zeros(3, dtype=np.uint8)
-            for point in range(len(xyz)):
-                track = pycolmap.Track()
-                for k in range(ptr[point], ptr[point + 1]):
-                    track.add_element(int(images[k]) + 1, int(local[k]))
-                reconstruction.add_point3D(xyz[point], track, color)
-        return reconstruction
+        for index, image_id in enumerate(self.image_ids):
+            if not registered[index]:
+                continue
+            image = reconstruction.images[image_id]
+            pose = pycolmap.Rigid3d(np.column_stack((rotation[index], translation[index])))
+            was_registered = image.has_pose
+            reconstruction.frames[image.frame_id].set_cam_from_world(image.camera_id, pose)
+            if not was_registered:
+                reconstruction.register_frame(image.frame_id)
+        for point_id in list(reconstruction.point3D_ids()):
+            reconstruction.delete_point3D(point_id)
+        if not self.num_points:
+            return
+        self.compact()
+        keypoints, points, ptr = (tensor.cpu().numpy() for tensor in self.observations())
+        images = self.image_of.cpu().numpy()[keypoints]
+        local = keypoints - self.image_offset.cpu().numpy()[images]
+        image_ids = np.asarray(self.image_ids)[images]
+        xyz = self.xyz.cpu().numpy()
+        color = np.zeros(3, dtype=np.uint8)
+        for point in range(len(xyz)):
+            track = pycolmap.Track()
+            for k in range(ptr[point], ptr[point + 1]):
+                track.add_element(int(image_ids[k]), int(local[k]))
+            reconstruction.add_point3D(xyz[point], track, color)

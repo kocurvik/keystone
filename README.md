@@ -21,8 +21,14 @@ triangulation and bundle adjustment. Only the cameras of the initialization are 
 points. Videos and large image collections are predicted in overlapping chunks, which are aligned before the
 refinement.
 
+This repository holds the method as a Python package, `keystone_sfm`, with the command `keystone`
+([quick start](#quick-start), [API.md](API.md)), and the code that reproduces the paper
+([Reproducing the paper](#reproducing-the-paper)).
+
 ## News
 
+- **2026-12-06** The `keystone_sfm` package: a Python API and the `keystone` command, all COLMAP camera
+  models, other matchers, config files ([API.md](API.md)). The GPU refinement is about twice as fast as before.
 - **2026-12-04** Predicted principal points now start at the image center, which fixes DVLT and Solv3R on
   RD-Bench (AUC@3° 57.1 → 81.9 and 63.5 → 82.6).
 - **2026-12-04** GPU refinement with `--device cuda`: nearly the same results, 2 to 22 times faster
@@ -42,7 +48,8 @@ pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorc
 pip install -e .
 ```
 
-This installs the refinement and the matcher. Add the feed-forward models you want to start from:
+This installs the `keystone_sfm` package (the refinement and the matcher) and the `keystone` command. Add the
+feed-forward models you want to start from:
 
 ```bash
 pip install git+https://github.com/yyfz/Pi3.git --no-deps                      # pi3x
@@ -50,34 +57,89 @@ pip install git+https://github.com/facebookresearch/vggt-omega.git --no-deps   #
 pip install git+https://github.com/davnords/vggt-mu.git --no-deps              # vggt_mu
 pip install git+https://github.com/ubc-vision/solv3r.git --no-deps            # solv3r
 pip install git+https://github.com/nv-tlabs/dvlt.git --no-deps                 # dvlt
-pip install hydra-core omegaconf pydantic open3d plotly                        # needed by dvlt
+pip install hydra-core omegaconf pydantic open3d plotly accelerate             # needed by dvlt
 ```
 
 All weights download on first use, except VGGT-Ω: request access on its
 [model page](https://huggingface.co/facebook/VGGT-Omega) and save `vggt_omega_1b_512.pt` in `checkpoints/`.
-The models and the matching need a GPU; the refinement runs on the CPU, or on the GPU with `--device cuda`.
+The models and the matching need a GPU. The package refines on the GPU when there is one and on the CPU
+otherwise; the reproduction script `run_refinement.py` uses the CPU unless given `--device cuda`.
 
-## Your own images
+## Quick start
 
-```bash
-python demo.py --images path/to/images --output path/to/output --init pi3x
+Refine the cameras of a COLMAP model (from any method) of a folder of images:
+
+```python
+import keystone_sfm
+
+result = keystone_sfm.reconstruct("path/to/images", init="path/to/sparse/0")
+result.write("out/sparse")                                    # the refined COLMAP model
 ```
 
-This predicts the initial cameras, matches the images, refines the cameras and writes a COLMAP model to
-`path/to/output/sparse`. `--init` is `pi3x`, `dvlt`, `vggt_omega`, `vggt_mu`, `solv3r`, or the path of a COLMAP model of the
-same images from any other method (for example `--init path/to/sparse/0`).
+Start from one of the feed-forward models of the paper (`pi3x`, `dvlt`, `vggt_omega`, `vggt_mu`, `solv3r`,
+`solv3r_streaming`; install its package first, see [Installation](#installation)), or from any other model
+through a function that returns the cameras of a list of images. Large scenes are predicted in chunks
+automatically.
 
-| Option | Meaning |
-|---|---|
-| `--shared-camera` | all images of one size come from one camera (default: one camera per image) |
-| `--fix-principal-point` | with `--shared-camera`: keep the principal point fixed; use it for videos in which the camera mostly moves forward |
-| `--camera-model` | `PINHOLE` (default), `SIMPLE_PINHOLE` or `RADIAL` (two distortion coefficients) |
-| `--calibrated` | keep the intrinsics of the COLMAP model in `--init` fixed |
-| `--layout` | how more than 60 images are split into chunks: `retrieval` (unordered photos, the default), `sequence` (one video, frames in name order) or `sessions` (several videos, images named `<session>_<timestamp>.<ext>`) |
+```python
+result = keystone_sfm.reconstruct("path/to/images", init="pi3x", config={"refinement": {"camera_sharing": "size"}})
 
-The initial cameras and the matches are kept in the output folder and reused when the script runs again.
+def predict(image_paths):
+    world_from_cam, K = my_model(image_paths)                 # K in pixels of the original images
+    return keystone_sfm.Cameras(image_paths, world_from_cam=world_from_cam, K=K)
+
+result = keystone_sfm.reconstruct("path/to/images", init=predict)
+```
+
+`examples/` has scripts for these models, for COLMAP and GLUEMAP, and for distorted images with LiteCalib:
+
+```bash
+python examples/feed_forward.py pi3x path/to/images path/to/output
+```
+
+Step by step, with your own cameras and matches:
+
+```python
+cameras = keystone_sfm.Cameras(image_names, cam_from_world=poses, K=K)   # or Cameras.from_colmap(...)
+matches = keystone_sfm.match_images(image_paths)                          # or keystone_sfm.Matches(...)
+result = keystone_sfm.refine(cameras, matches, camera_model="SIMPLE_RADIAL", camera_sharing="size")
+print(result.report["mean_reprojection_error"], result.report["num_points"])
+```
+
+From the command line:
+
+```bash
+keystone --images path/to/images --init path/to/sparse/0 --output out
+keystone --images path/to/images --init pi3x --output out --preset video
+```
+
+### Features
+
+[API.md](API.md) has the details, more examples and all options of each:
+
+- **Initial cameras from anywhere**: COLMAP models, saved cameras, poses and intrinsics from any
+  feed-forward model (either pose convention, OpenCV or OpenGL axes), with unknown poses or intrinsics
+  allowed. See [Initial cameras](API.md#initial-cameras).
+- **Large scenes** from feed-forward models are predicted in overlapping chunks and aligned: unordered
+  photos, a video, or several videos. See [Chunking](API.md#chunking).
+- **Any matcher**: LoMa by default, the matchers of [vismatch](https://github.com/gmberton/vismatch)
+  (`pip install -e .[vismatch]`), your own matcher, or your own matches, with automatic pair
+  selection for large scenes. See [Matches](API.md#matches).
+- **All COLMAP camera models** but `EQUIRECTANGULAR`, including fisheye and division models, with cameras
+  shared per image, per image size, per camera body (EXIF) or in your own groups, and fixed or refined
+  intrinsics. See [Camera models](API.md#camera-models) and [refinement options](API.md#refinement-options).
+- **Distorted images** for feed-forward models: undistort with a known calibration, predict, and refine
+  the original images. See [Distorted images](API.md#distorted-images).
+- **GPU refinement**: the rounds run on the GPU when there is one, 4 to 30 times faster than on the CPU
+  with nearly the same results. See [CPU or GPU](#cpu-or-gpu) and [GPU backend](API.md#gpu-backend).
+- **Config files** (YAML, TOML, JSON) and presets for photos and videos. See
+  [Options and config files](API.md#options-and-config-files) and the [command line](API.md#command-line).
 
 ## Reproducing the paper
+
+The scripts in the repository root run the benchmarks of the paper with the package: `run_matching.py`,
+`run_ff.py`, `run_refinement.py`, `evaluate.py` and `reproduce.sh`, with the datasets, feed-forward model
+wrappers and metrics in `benchmark/` and one config per dataset in `configs/`.
 
 ### 1. Data
 
@@ -118,7 +180,7 @@ which the refinement then keeps fixed. The stages can also be run one by one; fi
 ```bash
 python run_matching.py   -c configs/eth3d.yaml                # LoMa matches, once per dataset
 python run_ff.py         -c configs/eth3d.yaml --model pi3x   # initial cameras
-python run_refinement.py -c configs/eth3d.yaml --model pi3x   # Keystone (add --device cuda for the GPU)
+python run_refinement.py -c configs/eth3d.yaml --model pi3x   # Keystone (--device cuda: on the GPU)
 python evaluate.py       -c configs/eth3d.yaml --model pi3x --refined   # without --refined: the initial cameras
 ```
 
@@ -205,6 +267,10 @@ refinement time summed over the scenes on 16 CPU cores and on one 40 GB A100:
 
 </details>
 
+These times are from before the speed-ups of 2026-12-06, which roughly halve the GPU times on large
+scenes with nearly the same results (Pi3X: ETH3D 6 → 3 min, SMERF 32 → 17 min, ETH3D-SLAM 2.1 h → 70 min, Aachen
+sequences 20 → 11 min, Aachen DB 74 → 61 min; see [GPU backend](API.md#gpu-backend)).
+
 The GPU version processes points in batches where COLMAP takes them one at a time, so the two are not
 identical. Bundle adjustment solves the reduced camera system densely as long as it fits in GPU
 memory (about 25,000 camera parameters on 40 GB) and iteratively above that.
@@ -259,9 +325,9 @@ ln -s ../aachen_seq/aachen_seq_matches.h5 results/aachen_seq_one_pass/
 bash reproduce.sh aachen_seq_one_pass dvlt vggt_omega vggt_mu solv3r_streaming
 ```
 
-## Configuration
+## Benchmark configs
 
-Each dataset has one YAML file in `configs/`:
+Each dataset has one YAML file in `configs/` (the options of the package are in [API.md](API.md#options-and-config-files)):
 
 | Key | Meaning |
 |---|---|
@@ -285,33 +351,21 @@ The results of a dataset are written to its `output` folder:
 | `<dataset>_<model>_refined.h5` | refined cameras |
 | `<dataset>_<model>_refined/<scene>/` | refined COLMAP model (cameras, images, points) |
 
-`keystone/io.py` describes the HDF5 files.
-
-## Python
-
-```python
-import h5py
-from keystone.refinement import refine_scene
-
-with h5py.File("results/eth3d/eth3d_pi3x.h5") as cameras, h5py.File("results/eth3d/eth3d_matches.h5") as matches:
-    reconstruction, report = refine_scene(cameras["scenes/courtyard"], matches["scenes/courtyard"],
-                                          camera_model="PINHOLE", shared_camera=True)
-reconstruction.write_binary("courtyard_model")  # a pycolmap.Reconstruction
-```
+`benchmark/io.py` describes the HDF5 files.
 
 ## How it works
 
 1. **Verification.** Every matched pair is verified with RANSAC (PoseLib), and the inliers are linked
    into tracks.
 2. **Refinement.** Five rounds triangulate the tracks at the current cameras and run bundle adjustment
-   with outlier filtering (pycolmap). Images without an initial camera are registered against the 3D
-   points after the first round.
+   with outlier filtering (COLMAP's steps through pycolmap on the CPU, or batched in PyTorch on the GPU).
+   Images without an initial camera are registered against the 3D points after the first round.
 3. **Chunks.** A scene too large for one feed-forward pass is predicted in overlapping chunks from two or
    three partitions of its images. The chunks are placed in one frame by similarity transformations
    estimated jointly from the cameras they share.
 
-The method is in `keystone/refinement.py`, with its settings as constants at the top of the file; the
-chunks are in `keystone/chunking.py` and `keystone/alignment.py`. The [paper](https://arxiv.org/abs/2611.39121) gives the details.
+The method is in `keystone_sfm/refinement.py` (the GPU backend in `keystone_sfm/gpu/`), with its settings in
+`keystone_sfm/options.py`; the chunks are in `keystone_sfm/chunking.py` and `keystone_sfm/alignment.py`. The [paper](https://arxiv.org/abs/2611.39121) gives the details.
 
 ## Citation
 

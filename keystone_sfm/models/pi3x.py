@@ -1,4 +1,4 @@
-"""Pi3X (https://github.com/yyfz/Pi3), optionally conditioned on known intrinsics."""
+"""Pi3X (https://github.com/yyfz/Pi3), optionally conditioned on known intrinsics (pi3x_calib)."""
 
 import math
 

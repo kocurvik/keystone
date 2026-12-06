@@ -1,6 +1,15 @@
-"""COLMAP's SIMPLE_PINHOLE, PINHOLE and RADIAL camera models (same parameter order), batched."""
+"""COLMAP's camera models (same parameter order), batched.
 
+SIMPLE_PINHOLE, PINHOLE and RADIAL are implemented here (projection, its Jacobians, and the undistortion of
+keypoints on the GPU). The other models of COLMAP project through keystone_sfm.gpu.camera_models, and their
+keypoints are undistorted by pycolmap on the CPU (once per change of the intrinsics).
+"""
+
+import numpy as np
+import pycolmap
 import torch
+
+from keystone_sfm.gpu import camera_models
 
 EPSILON = torch.finfo(torch.float64).eps  # COLMAP's HasProjectableDepth: depth >= epsilon.
 
@@ -13,11 +22,22 @@ class CameraModel:
     }
 
     def __init__(self, name):
-        if name not in self.INDICES:
+        if not self.supported(name):
             raise ValueError(f"Camera model {name} is not supported on the GPU backend")
         self.name = name
-        self.focal, self.principal, self.extra = self.INDICES[name]
+        self.native = name in self.INDICES
+        if self.native:
+            self.focal, self.principal, self.extra = self.INDICES[name]
+        else:
+            info = camera_models.model_info(name)
+            self.focal = tuple(range(info.num_focal))
+            self.principal = (info.num_focal, info.num_focal + 1)
+            self.extra = tuple(range(info.num_focal + 2, info.num_params))
         self.num_params = len(self.focal) + len(self.principal) + len(self.extra)
+
+    @classmethod
+    def supported(cls, name):
+        return name in cls.INDICES or name in camera_models.MODELS
 
     def free_indices(self, focal, principal, extra):
         """Parameter indices refined by a bundle adjustment with these options."""
@@ -38,6 +58,13 @@ class CameraModel:
         Returns pixels (n, 2) and valid (n,): depth >= epsilon (COLMAP's cheirality check). With jacobians,
         also d pixels / d point (n, 2, 3) and d pixels / d params (n, 2, P); both are zero where not valid.
         """
+        if not self.native:
+            pixels, valid, d_point, d_params = camera_models.project_with_jacobians(self.name, params, points,
+                                                                                     jacobians)
+            if not jacobians:
+                return pixels, valid
+            mask = valid[:, None, None]
+            return pixels, valid, d_point * mask, d_params * mask
         x, y, z = points.unbind(-1)
         valid = z >= EPSILON
         w = torch.where(valid, z, torch.ones_like(z))
@@ -81,6 +108,8 @@ class CameraModel:
         RADIAL is undistorted with COLMAP's Newton iteration (IterativeUndistortion): 100 iterations, step
         radius max(0.1 |x|, 0.1), converged when the squared step is below 1e-10.
         """
+        if not self.native:
+            return self._cam_from_img_colmap(params, pixels)
         fx, fy = params[:, self.focal[0]], params[:, self.focal[-1]]
         cx, cy = params[:, self.principal[0]], params[:, self.principal[1]]
         x0 = torch.stack(((pixels[:, 0] - cx) / fx, (pixels[:, 1] - cy) / fy), -1)
@@ -108,6 +137,21 @@ class CameraModel:
             if bool(done.all()):
                 break
         return x, done & torch.isfinite(x).all(-1)
+
+    def _cam_from_img_colmap(self, params, pixels):
+        """cam_from_img by pycolmap on the CPU, once per distinct camera."""
+        unique, inverse = torch.unique(params, dim=0, return_inverse=True)
+        inverse, pixels_host = inverse.cpu().numpy(), pixels.cpu().numpy()
+        normalized = np.full((len(pixels_host), 2), np.nan)
+        order = np.argsort(inverse, kind="stable")
+        bounds = np.searchsorted(inverse[order], np.arange(len(unique) + 1))
+        for index, values in enumerate(unique.cpu().numpy()):
+            rows = order[bounds[index]:bounds[index + 1]]
+            camera = pycolmap.Camera(model=self.name, width=1, height=1, params=values)
+            normalized[rows] = np.asarray(camera.cam_from_img(pixels_host[rows]), dtype=np.float64).reshape(-1, 2)
+        normalized = torch.as_tensor(normalized, dtype=pixels.dtype, device=pixels.device)
+        valid = torch.isfinite(normalized).all(-1)
+        return torch.where(valid[:, None], normalized, torch.zeros_like(normalized)), valid
 
     def rays(self, params, pixels):
         """Unit viewing rays (n, 3) of pixels (COLMAP's CamRayFromImg), and valid (n,)."""

@@ -1,7 +1,7 @@
 """Chunks of a scene that is too large for one feed-forward pass, and the image pairs to match.
 
 Every image is predicted in several chunks, which come from partitions of the images built so that the
-chunks of one partition overlap several chunks of another (keystone/alignment.py places them in one frame):
+chunks of one partition overlap several chunks of another (keystone_sfm/alignment.py places them in one frame):
 
 - sequence: partition A cuts the frames into contiguous chunks, partition B shifts the cuts by half a chunk.
 - retrieval (unordered images): A clusters the graph of visually similar images, B clusters it again with

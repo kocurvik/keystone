@@ -15,7 +15,7 @@ class Config:
     camera_model: str = "PINHOLE"  # PINHOLE, SIMPLE_PINHOLE or RADIAL.
     shared_camera: bool = False  # One camera per scene (and image size) instead of one per image.
     refine_principal_point: bool | None = None  # Default: refined for a shared camera, fixed otherwise.
-    # Scenes too large for one feed-forward pass (see keystone/chunking.py):
+    # Scenes too large for one feed-forward pass (see keystone_sfm/chunking.py):
     chunk_layout: str | None = None  # sequence (video), sessions (several recordings) or retrieval (unordered).
     chunk_size: int = 60  # Images per feed-forward chunk.
     retrieval_neighbors: int = 20  # Retrieved images matched with every image, besides the pairs inside a chunk.

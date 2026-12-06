@@ -107,7 +107,7 @@ def read_descriptors(config, scene):
 
     descriptors = saved() if config.retrieval_path.exists() else None
     if descriptors is None:
-        from keystone.models.megaloc import MegaLoc
+        from keystone_sfm.models.megaloc import MegaLoc
         with ResultFile(config.retrieval_path, dataset=config.dataset, model="MegaLoc") as result:
             with result.scene(scene) as group:
                 group.create_dataset("descriptors", data=MegaLoc().describe(scene.image_paths), dtype="float16")

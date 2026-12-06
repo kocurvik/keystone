@@ -17,16 +17,13 @@ import math
 
 import torch
 
-from keystone.gpu.cameras import EPSILON
-from keystone.gpu.state import expand_segments, segment_ptr
-from keystone.gpu.triangulation import estimate_points
+from keystone_sfm.gpu.cameras import EPSILON
+from keystone_sfm.gpu.state import expand_segments, segment_ptr
+from keystone_sfm.gpu.triangulation import estimate_points
 
-MAX_ANGLE_ERROR = math.radians(2.0)  # create_max_angle_error = continue_max_angle_error
 RE_MAX_ANGLE_ERROR = math.radians(5.0)
 RE_MIN_RATIO = 0.2
-MAX_REPROJECTION_ERROR = 4.0  # Track completion, merging and filtering, pixels.
 COMPLETE_MAX_TRANSITIVITY = 5
-MIN_TRIANGULATION_ANGLE = math.radians(1.5)
 MIN_RECURSIVE_TRACK_LENGTH = 3  # Create: outliers left over are triangulated again from this many.
 LOGGER = logging.getLogger(__name__)
 MAX_WAVES = 10000
@@ -101,7 +98,7 @@ def _triangulate_sets(state, keypoints, set_of, generator):
     num_sets = int(set_of[-1]) + 1 if len(set_of) else 0
     while num_sets:
         points, success, inliers = estimate_points(projections, rays, centers, set_of, num_sets,
-                                                   MAX_ANGLE_ERROR, MIN_TRIANGULATION_ANGLE, generator)
+                                                   state.max_angle_error, state.min_triangulation_angle, generator)
         if bool(success.any()):
             ids = torch.full((num_sets,), -1, dtype=torch.long, device=state.device)
             ids[success] = state.add_points(points[success])
@@ -163,7 +160,7 @@ def triangulate_images(state, images, generator):
         cont = won & (point_of[source] < 0) & (target_point >= 0)
         if bool(cont.any()):
             k, p = source[cont], target_point[cont]
-            total += _assign_best(state, k, p, state.angular_errors(k, state.xyz[p]), MAX_ANGLE_ERROR)
+            total += _assign_best(state, k, p, state.angular_errors(k, state.xyz[p]), state.max_angle_error)
         # Create: the untriangulated members of reference + correspondences, if at least two.
         point_of = state.point_of
         edge = won & (point_of[target] < 0)
@@ -224,7 +221,7 @@ def complete_tracks(state):
     keypoints of usable images that the point reprojects to within 4 pixels."""
     usable = state.usable_images()
     keypoints, points, _ = state.observations()
-    max_sq = MAX_REPROJECTION_ERROR ** 2
+    max_sq = state.max_reprojection_error ** 2
     total = 0
     for _ in range(COMPLETE_MAX_TRANSITIVITY):
         if not len(keypoints):
@@ -252,7 +249,7 @@ def complete_tracks(state):
 def merge_tracks(state):
     """COLMAP's MergeAllTracks: two points connected by a correspondence merge (track-length weighted
     position) if all observations of both reproject within 4 pixels to the merged position."""
-    max_sq = MAX_REPROJECTION_ERROR ** 2
+    max_sq = state.max_reprojection_error ** 2
     device = state.device
     tried = torch.zeros(0, dtype=torch.long, device=device)
     chain = torch.zeros(len(state.xyz), dtype=torch.long, device=device)
@@ -322,10 +319,12 @@ def merge_tracks(state):
     return int(chain[state.alive[:len(chain)]].sum()) if len(chain) else 0
 
 
-def filter_points(state, max_error=MAX_REPROJECTION_ERROR, min_angle=MIN_TRIANGULATION_ANGLE):
+def filter_points(state, max_error=None, min_angle=None):
     """COLMAP's FilterAllPoints3D: observations with a reprojection error above max_error are removed (the
     whole point if at most one observation would be left), then points whose largest triangulation angle is
-    below min_angle. Returns the number of removed observations."""
+    below min_angle (default: the state's thresholds). Returns the number of removed observations."""
+    max_error = state.max_reprojection_error if max_error is None else max_error
+    min_angle = state.min_triangulation_angle if min_angle is None else min_angle
     total = 0
     keypoints, points, ptr = state.observations()
     lengths = ptr[1:] - ptr[:-1]

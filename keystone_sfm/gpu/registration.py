@@ -12,8 +12,8 @@ import numpy as np
 import poselib
 import torch
 
-from keystone.gpu.state import so3_exp
-from keystone.gpu.tracks import triangulate_images
+from keystone_sfm.gpu.state import so3_exp
+from keystone_sfm.gpu.tracks import triangulate_images
 
 MIN_NUM_INLIERS = 30  # abs_pose_min_num_inliers
 MAX_ERROR = 12.0  # abs_pose_max_error, pixels
@@ -96,7 +96,7 @@ def _refine_pose(state, image, xy, xyz, rotation, translation, params, free):
     return rotation, translation, params
 
 
-def register_image(state, image, refine_intrinsics, num_registered_per_camera):
+def register_image(state, image, refine_focal, refine_extra, num_registered_per_camera):
     """COLMAP's RegisterNextImage with PoseLib. Returns whether the image was registered."""
     offset = int(state.image_offset[image])
     end = int(state.image_offset[image + 1])
@@ -116,7 +116,7 @@ def register_image(state, image, refine_intrinsics, num_registered_per_camera):
         return False
 
     camera = int(state.camera[image])
-    refine = refine_intrinsics
+    refine = refine_focal or refine_extra
     if num_registered_per_camera[camera] > 0:  # Refined from another image: keep, unless bogus.
         refine = refine and bool(state.model.bogus(state.params[camera:camera + 1], state.widths[camera:camera + 1],
                                                    state.heights[camera:camera + 1])[0])
@@ -133,9 +133,9 @@ def register_image(state, image, refine_intrinsics, num_registered_per_camera):
     inliers = torch.as_tensor(np.asarray(info["inliers"], dtype=bool), device=state.device)
     if int(inliers.sum()) < MIN_NUM_INLIERS:
         return False
-    rotation = torch.as_tensor(pose.R, dtype=torch.float64, device=state.device)  # From a unit quaternion.
-    translation = torch.as_tensor(pose.t, dtype=torch.float64, device=state.device)
-    free = state.model.free_indices(refine, False, refine)
+    rotation = torch.tensor(pose.R, dtype=torch.float64, device=state.device)  # From a unit quaternion.
+    translation = torch.tensor(pose.t, dtype=torch.float64, device=state.device)
+    free = state.model.free_indices(refine and refine_focal, False, refine and refine_extra)
     rotation, translation, params = _refine_pose(state, image, xy[inliers], xyz[inliers], rotation, translation,
                                                  params.clone(), free)
     if not (torch.isfinite(rotation).all() and torch.isfinite(translation).all() and torch.isfinite(params).all()):
@@ -156,7 +156,7 @@ def register_image(state, image, refine_intrinsics, num_registered_per_camera):
     return True
 
 
-def register_images(state, refine_intrinsics, generator):
+def register_images(state, refine_focal, refine_extra, generator):
     """Register images without a camera one at a time, best ranked first; each registered image is
     triangulated before the next is chosen. Returns the number of registered images."""
     trials = torch.zeros(state.num_images, dtype=torch.long, device=state.device)
@@ -166,7 +166,7 @@ def register_images(state, refine_intrinsics, generator):
     while True:
         for image in rank_images(state, trials, candidates):
             trials[image] += 1
-            if register_image(state, image, refine_intrinsics, num_registered_per_camera):
+            if register_image(state, image, refine_focal, refine_extra, num_registered_per_camera):
                 only = torch.zeros(state.num_images, dtype=torch.bool, device=state.device)
                 only[image] = True
                 triangulate_images(state, only, generator)

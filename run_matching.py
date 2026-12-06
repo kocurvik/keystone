@@ -10,11 +10,11 @@ import argparse
 from itertools import combinations
 import logging
 
-from keystone.chunking import chunk_pairs, make_chunks
-from keystone.config import load_config
-from keystone.datasets import load_scenes
-from keystone.io import ResultFile, read_descriptors
-from keystone.models.loma import LoMa
+from keystone_sfm.chunking import chunk_pairs, make_chunks
+from benchmark.config import load_config
+from benchmark.datasets import load_scenes
+from benchmark.io import ResultFile, read_descriptors
+from keystone_sfm.models.loma import LoMa
 
 
 LOGGER = logging.getLogger(__name__)
@@ -34,12 +34,12 @@ def scene_pairs(config, scene):
 def match_scene(model, scene, group, pairs):
     features = []
     for index, path in enumerate(scene.image_paths):
-        pixels, keypoints, descriptors = model.extract(path)
+        pixels, image_features = model.extract(path)
         group.create_dataset(f"features/{index}/feats", data=pixels, compression="lzf")
-        features.append((keypoints, descriptors))
+        features.append(image_features)
     group.create_dataset("original_image_sizes", data=scene.image_sizes, dtype="int32")
     for i, j in pairs:
-        matches = model.match(features[i][0], features[j][0], features[i][1], features[j][1])
+        matches = model.match(features[i], features[j])
         pair = group.create_group(f"matches/{i}_{j}")
         pair.attrs["image_indices"] = (i, j)
         pair.create_dataset("matches", data=matches, compression="lzf")

@@ -17,7 +17,7 @@ import math
 
 import torch
 
-from keystone.gpu.state import so3_exp
+from keystone_sfm.gpu.state import so3_exp
 
 LOGGER = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ class Problem:
         self.size = int(flags.sum())
         index[~flags] = self.size  # Constant parameters go to a dump row.
         self.pose_index = index[:pose_free.numel()].reshape(-1, 6)
-        self.camera_index = index[pose_free.numel():].reshape(-1, len(free_params))
+        self.camera_index = index[pose_free.numel():].reshape(camera_free.shape)
         self.obs_index = torch.cat((self.pose_index[self.images], self.camera_index[self.cameras]), -1)
         self.direct = self.size <= direct_max_size(device)
         # Observations sorted by point already; CSR over points.

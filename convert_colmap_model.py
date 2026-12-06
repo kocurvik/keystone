@@ -13,9 +13,9 @@ from pathlib import Path
 import numpy as np
 import pycolmap
 
-from keystone.config import load_config
-from keystone.datasets import load_scenes
-from keystone.io import ResultFile, write_cameras
+from benchmark.config import load_config
+from benchmark.datasets import load_scenes
+from benchmark.io import ResultFile, write_cameras
 
 
 def read_model(scene, model):
