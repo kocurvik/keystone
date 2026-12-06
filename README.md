@@ -139,69 +139,11 @@ keystone --images path/to/images --init pi3x --output out --preset video
 - **Config files** (YAML, TOML, JSON) and presets for photos and videos. See
   [Options and config files](API.md#options-and-config-files) and the [command line](API.md#command-line).
 
-## Reproducing the paper
-
-Everything for the paper's experiments is in `paper/`: the scripts `run_matching.py`, `run_ff.py`,
-`run_refinement.py`, `evaluate.py` and `reproduce.sh`, their helpers (datasets, result files, metrics) in
-`paper/benchmark/`, one config per dataset in `paper/configs/`, and the dataset scripts in `paper/preprocess/`.
-They need the clone of this repository with `pip install -e .` (see [Installation](#installation)). Run them
-from the repository root: the configs read the datasets from `data/` and write the results to `results/`.
-
-### 1. Data
-
-A dataset is a folder of scenes, each with its images and a COLMAP model of the ground-truth cameras:
-
-```
-data/eth3d/<scene>/images/
-data/eth3d/<scene>/colmap_gt/
-```
-
-The scripts in `paper/preprocess/` build these folders from the public downloads. The header of each script
-names the archives to download and the command to run, for example
-
-```bash
-python paper/preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3d
-```
-
-| Dataset | Configs | Download | Script |
-|---|---|---|---|
-| ETH3D | `eth3d`, `eth3d_distorted` | [eth3d.net](https://www.eth3d.net/datasets), high-res multi-view, undistorted and distorted JPG images | `eth3d.py` |
-| IMC2021 | `imc2021_5`, `imc2021_10`, `imc2021_25` | [IMC 2021](https://www.cs.ubc.ca/research/image-matching-challenge/2021/data/), Phototourism validation set | `imc2021.py` |
-| SMERF | `smerf` | [SMERF](https://smerf-3d.github.io), Zip-NeRF (undistorted) scenes | `smerf.py` |
-| RD-Bench | `rd_bench` | RD Benchmark linked from [rdnet](https://github.com/kocurvik/rdnet), Rotunda scene | `rd_bench.py` |
-| ETH3D-SLAM | `eth3d_slam2` | [eth3d.net](https://www.eth3d.net/slam_datasets), training sequences (mono) | `eth3d_slam2.py` |
-| Aachen | `aachen_db`, `aachen_seq` | [Aachen Day-Night v1.1](https://www.visuallocalization.net/datasets/) | `aachen.py` |
-| LaMAR | `lamar` | [LaMAR](https://lamar.ethz.ch/lamar/), scenes HGE and LIN (access on request) | `lamar.py` |
-
-### 2. Run
-
-```bash
-bash paper/reproduce.sh eth3d pi3x pi3x_calib dvlt vggt_omega vggt_mu solv3r
-```
-
-runs all stages of one dataset (a config in `paper/configs/`) for the given initializations and prints the
-scores before and after the refinement. `pi3x_calib` is Pi3X conditioned on the ground-truth intrinsics,
-which the refinement then keeps fixed. The stages can also be run one by one; finished scenes are skipped.
-
-```bash
-python paper/run_matching.py   -c paper/configs/eth3d.yaml                # LoMa matches, once per dataset
-python paper/run_ff.py         -c paper/configs/eth3d.yaml --model pi3x   # initial cameras
-python paper/run_refinement.py -c paper/configs/eth3d.yaml --model pi3x   # Keystone (--device cuda: on the GPU)
-python paper/evaluate.py       -c paper/configs/eth3d.yaml --model pi3x --refined  # without --refined: the initial cameras
-```
-
-To refine the reconstructions of another method, convert its COLMAP models (`<models>/<scene>/sparse/<k>`)
-and use the chosen name as the model:
-
-```bash
-python paper/convert_colmap_model.py -c paper/configs/eth3d.yaml --models /path/to/models --name colmap
-python paper/run_refinement.py       -c paper/configs/eth3d.yaml --model colmap
-```
-
-### 3. Expected results
+## Results
 
 Pose AUC of this code for each initial model, before (hollow) and after (filled) Keystone, as the mean over
-the scenes of a dataset at the threshold under its name:
+the scenes of a dataset at the threshold under its name ([Reproducing the paper](#reproducing-the-paper) has
+the commands):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/gain_dark.png">
@@ -244,7 +186,7 @@ them, and the initial scores count them as failures.
 
 </details>
 
-#### CPU or GPU
+### CPU or GPU
 
 `paper/run_refinement.py --device cuda` runs the same refinement in PyTorch. Below, the difference in pose AUC at
 the middle threshold (GPU − CPU; the gray band is ±0.5) and how many times faster the GPU is, from the
@@ -277,7 +219,7 @@ The GPU version processes points in batches where COLMAP takes them one at a tim
 identical. Bundle adjustment solves the reduced camera system densely as long as it fits in GPU
 memory (about 25,000 camera parameters on 40 GB) and iteratively above that.
 
-#### Videos in chunks or in one pass
+### Videos in chunks or in one pass
 
 The videos above are predicted in chunks of 60 frames. Predicting each whole video in one pass instead
 (Solv3R in its streaming mode, `solv3r_streaming`), and refining with the same matches, gives (before, hollow,
@@ -317,6 +259,70 @@ One pass is about as good on ETH3D-SLAM, where most videos have fewer than 200 f
 ETH3D-SLAM videos of 400 frames or more it is lower too. Pi3X fails in one pass on videos of about 900
 frames or more, so it has no row.
 
+## Reproducing the paper
+
+<details>
+<summary>Data, commands and configs</summary>
+
+Everything for the paper's experiments is in `paper/`: the scripts `run_matching.py`, `run_ff.py`,
+`run_refinement.py`, `evaluate.py` and `reproduce.sh`, their helpers (datasets, result files, metrics) in
+`paper/benchmark/`, one config per dataset in `paper/configs/`, and the dataset scripts in `paper/preprocess/`.
+They need the clone of this repository with `pip install -e .` (see [Installation](#installation)). Run them
+from the repository root: the configs read the datasets from `data/` and write the results to `results/`.
+
+#### 1. Data
+
+A dataset is a folder of scenes, each with its images and a COLMAP model of the ground-truth cameras:
+
+```
+data/eth3d/<scene>/images/
+data/eth3d/<scene>/colmap_gt/
+```
+
+The scripts in `paper/preprocess/` build these folders from the public downloads. The header of each script
+names the archives to download and the command to run, for example
+
+```bash
+python paper/preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3d
+```
+
+| Dataset | Configs | Download | Script |
+|---|---|---|---|
+| ETH3D | `eth3d`, `eth3d_distorted` | [eth3d.net](https://www.eth3d.net/datasets), high-res multi-view, undistorted and distorted JPG images | `eth3d.py` |
+| IMC2021 | `imc2021_5`, `imc2021_10`, `imc2021_25` | [IMC 2021](https://www.cs.ubc.ca/research/image-matching-challenge/2021/data/), Phototourism validation set | `imc2021.py` |
+| SMERF | `smerf` | [SMERF](https://smerf-3d.github.io), Zip-NeRF (undistorted) scenes | `smerf.py` |
+| RD-Bench | `rd_bench` | RD Benchmark linked from [rdnet](https://github.com/kocurvik/rdnet), Rotunda scene | `rd_bench.py` |
+| ETH3D-SLAM | `eth3d_slam2` | [eth3d.net](https://www.eth3d.net/slam_datasets), training sequences (mono) | `eth3d_slam2.py` |
+| Aachen | `aachen_db`, `aachen_seq` | [Aachen Day-Night v1.1](https://www.visuallocalization.net/datasets/) | `aachen.py` |
+| LaMAR | `lamar` | [LaMAR](https://lamar.ethz.ch/lamar/), scenes HGE and LIN (access on request) | `lamar.py` |
+
+#### 2. Run
+
+```bash
+bash paper/reproduce.sh eth3d pi3x pi3x_calib dvlt vggt_omega vggt_mu solv3r
+```
+
+runs all stages of one dataset (a config in `paper/configs/`) for the given initializations and prints the
+scores before and after the refinement. `pi3x_calib` is Pi3X conditioned on the ground-truth intrinsics,
+which the refinement then keeps fixed. The stages can also be run one by one; finished scenes are skipped.
+
+```bash
+python paper/run_matching.py   -c paper/configs/eth3d.yaml                # LoMa matches, once per dataset
+python paper/run_ff.py         -c paper/configs/eth3d.yaml --model pi3x   # initial cameras
+python paper/run_refinement.py -c paper/configs/eth3d.yaml --model pi3x   # Keystone (--device cuda: on the GPU)
+python paper/evaluate.py       -c paper/configs/eth3d.yaml --model pi3x --refined  # without --refined: the initial cameras
+```
+
+To refine the reconstructions of another method, convert its COLMAP models (`<models>/<scene>/sparse/<k>`)
+and use the chosen name as the model:
+
+```bash
+python paper/convert_colmap_model.py -c paper/configs/eth3d.yaml --models /path/to/models --name colmap
+python paper/run_refinement.py       -c paper/configs/eth3d.yaml --model colmap
+```
+
+#### 3. Videos in one pass
+
 The configs `eth3d_slam2_one_pass` and `aachen_seq_one_pass` run one pass. They reuse the matches of the
 chunked run, so run the chunked config first and link its matches into the one-pass folder; without the
 link, the matching would cover all pairs of every video instead:
@@ -327,7 +333,7 @@ ln -s ../aachen_seq/aachen_seq_matches.h5 results/aachen_seq_one_pass/
 bash paper/reproduce.sh aachen_seq_one_pass dvlt vggt_omega vggt_mu solv3r_streaming
 ```
 
-## Benchmark configs
+#### 4. Benchmark configs
 
 Each dataset has one YAML file in `paper/configs/` (the options of the package are in [API.md](API.md#options-and-config-files)):
 
@@ -354,6 +360,8 @@ The results of a dataset are written to its `output` folder:
 | `<dataset>_<model>_refined/<scene>/` | refined COLMAP model (cameras, images, points) |
 
 `paper/benchmark/io.py` describes the HDF5 files.
+
+</details>
 
 ## How it works
 
