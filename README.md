@@ -45,11 +45,18 @@ This repository holds the method as a Python package, `keystone_sfm`, with the c
 conda create -n keystone python=3.12
 conda activate keystone
 pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
+pip install keystone_sfm
+```
+
+This installs the `keystone_sfm` package (the refinement and the matcher) and the `keystone` command. To
+reproduce the paper, or to change the code, install from a clone of this repository instead:
+
+```bash
+git clone https://github.com/sithu31296/keystone.git && cd keystone
 pip install -e .
 ```
 
-This installs the `keystone_sfm` package (the refinement and the matcher) and the `keystone` command. Add the
-feed-forward models you want to start from:
+Add the feed-forward models you want to start from:
 
 ```bash
 pip install git+https://github.com/yyfz/Pi3.git --no-deps                      # pi3x
@@ -123,7 +130,7 @@ keystone --images path/to/images --init pi3x --output out --preset video
 - **Large scenes** from feed-forward models are predicted in overlapping chunks and aligned: unordered
   photos, a video, or several videos. See [Chunking](API.md#chunking).
 - **Any matcher**: LoMa by default, the matchers of [vismatch](https://github.com/gmberton/vismatch)
-  (`pip install -e .[vismatch]`), your own matcher, or your own matches, with automatic pair
+  (`pip install keystone_sfm[vismatch]`), your own matcher, or your own matches, with automatic pair
   selection for large scenes. See [Matches](API.md#matches).
 - **All COLMAP camera models** but `EQUIRECTANGULAR`, including fisheye and division models, with cameras
   shared per image, per image size, per camera body (EXIF) or in your own groups, and fixed or refined
