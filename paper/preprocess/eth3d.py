@@ -1,14 +1,14 @@
 """ETH3D high-resolution multi-view scenes (25 DSLR scenes, https://www.eth3d.net/datasets).
 
-Undistorted images (configs/eth3d.yaml): extract multi_view_training_dslr_undistorted.7z and
+Undistorted images (paper/configs/eth3d.yaml): extract multi_view_training_dslr_undistorted.7z and
 multi_view_test_dslr_undistorted.7z into one folder, then
 
-    python preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3d
+    python paper/preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3d
 
-Original distorted images (configs/eth3d_distorted.yaml): extract multi_view_training_dslr_jpg.7z and
+Original distorted images (paper/configs/eth3d_distorted.yaml): extract multi_view_training_dslr_jpg.7z and
 multi_view_test_dslr_jpg.7z into one folder, then
 
-    python preprocess/eth3d.py --input /path/to/eth3d_jpg --output data/eth3d_distorted --distorted
+    python paper/preprocess/eth3d.py --input /path/to/eth3d_jpg --output data/eth3d_distorted --distorted
 
 The images are resized to 1600 pixels on the long edge and cropped to multiples of 16 pixels. ETH3D calibrates
 the distorted images with a fisheye model; --distorted replaces each camera by its best RADIAL fit, and the

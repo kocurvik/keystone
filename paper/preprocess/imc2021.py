@@ -3,9 +3,9 @@
 Download and extract imc-2021-validation-phototourism.tar.gz, so that <input> holds <scene>/set_100 with images/,
 calibration/ and sub_set/<size>bag_<number>.txt, then
 
-    python preprocess/imc2021.py --input /path/to/imc-2021/phototourism --output data/imc2021
+    python paper/preprocess/imc2021.py --input /path/to/imc-2021/phototourism --output data/imc2021
 
-Every bag becomes a scene <output>/<size>/phototourism_<scene>_<size>bag_<number> (configs/imc2021_5.yaml,
+Every bag becomes a scene <output>/<size>/phototourism_<scene>_<size>bag_<number> (paper/configs/imc2021_5.yaml,
 imc2021_10.yaml, imc2021_25.yaml), with the images copied unchanged and one PINHOLE camera per image.
 """
 

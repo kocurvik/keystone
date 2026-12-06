@@ -1,9 +1,9 @@
-"""ETH3D-SLAM keyframes: 55 monocular training sequences (configs/eth3d_slam2.yaml).
+"""ETH3D-SLAM keyframes: 55 monocular training sequences (paper/configs/eth3d_slam2.yaml).
 
 Download the training sequences (https://www.eth3d.net/slam_datasets, "mono" archives), so that <input>/<scene>
 holds rgb/, groundtruth.txt and calibration.txt, then
 
-    python preprocess/eth3d_slam2.py --input /path/to/eth3d_slam/training --output data/eth3d_slam2
+    python paper/preprocess/eth3d_slam2.py --input /path/to/eth3d_slam/training --output data/eth3d_slam2
 
 A frame is kept once the camera has moved 5 cm or turned 5 degrees since the last kept frame, measured on the
 ground truth; frames without ground truth are never kept. This keeps 13,831 frames (17 to 885 per sequence).

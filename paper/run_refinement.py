@@ -22,7 +22,7 @@ LOGGER = logging.getLogger(__name__)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. configs/eth3d.yaml")
+    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. paper/configs/eth3d.yaml")
     parser.add_argument("--model", required=True, help="Initialization to refine, e.g. pi3x")
     parser.add_argument("--overwrite", action="store_true", help="Recompute scenes that are already saved")
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda"],

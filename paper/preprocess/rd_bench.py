@@ -1,9 +1,9 @@
-"""RD-Bench, the 62 GoPro images of the Rotunda scene (configs/rd_bench.yaml).
+"""RD-Bench, the 62 GoPro images of the Rotunda scene (paper/configs/rd_bench.yaml).
 
 Download the RD Benchmark linked from https://github.com/kocurvik/rdnet, so that <input>/rotunda holds the
 images in images/ and their COLMAP model with RADIAL cameras in colmap_gt/, then
 
-    python preprocess/rd_bench.py --input /path/to/rd_bench --output data/rd_bench
+    python paper/preprocess/rd_bench.py --input /path/to/rd_bench --output data/rd_bench
 
 The images are downscaled by 2 (no crop); the cameras keep their distortion coefficients. Only images whose
 name matches --include are kept, by default the GoPro images.

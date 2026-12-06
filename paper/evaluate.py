@@ -67,7 +67,7 @@ def print_report(report, config):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. configs/eth3d.yaml")
+    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. paper/configs/eth3d.yaml")
     parser.add_argument("--model", required=True, help="Initialization, e.g. pi3x")
     parser.add_argument("--refined", action="store_true", help="Evaluate the refined cameras of the model")
     parser.add_argument("-o", "--output", type=Path, help="Write the report to this JSON file")

@@ -41,7 +41,7 @@ def predict_scene(model, config, scene, calibration=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. configs/eth3d.yaml")
+    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. paper/configs/eth3d.yaml")
     parser.add_argument("--model", required=True,
                         choices=["pi3x", "pi3x_calib", "dvlt", "vggt_omega", "vggt_mu", "solv3r", "solv3r_streaming"],
                         help="pi3x_calib conditions Pi3X on the ground-truth intrinsics")

@@ -1,5 +1,5 @@
 # Aachen sequences with every video predicted in one pass (no chunks), refined with the matches of
-# configs/aachen_seq.yaml. Link those matches first; without the link, run_matching.py would match all pairs:
+# paper/configs/aachen_seq.yaml. Link those matches first; without the link, run_matching.py would match all pairs:
 #     mkdir -p results/aachen_seq_one_pass
 #     ln -s ../aachen_seq/aachen_seq_matches.h5 results/aachen_seq_one_pass/
 dataset: aachen_seq

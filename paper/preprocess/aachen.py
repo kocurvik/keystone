@@ -1,9 +1,9 @@
 """Aachen Day-Night v1.1: the database photos and the nine sequences of the reference model
-(configs/aachen_db.yaml, configs/aachen_seq.yaml).
+(paper/configs/aachen_db.yaml, paper/configs/aachen_seq.yaml).
 
 Download the reference model and images_upright (https://www.visuallocalization.net/datasets), then
 
-    python preprocess/aachen.py --model /path/to/3D-models/aachen_v_1_1 --images /path/to/images/images_upright \\
+    python paper/preprocess/aachen.py --model /path/to/3D-models/aachen_v_1_1 --images /path/to/images/images_upright \\
         --output-db data/aachen_db --output-seq data/aachen_seq
 
 The images of the reference model are undistorted with COLMAP and get PINHOLE cameras; the poses do not change.

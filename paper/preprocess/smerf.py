@@ -1,13 +1,13 @@
-"""SMERF overlap collections of the four ZipNeRF scenes (configs/smerf.yaml).
+"""SMERF overlap collections of the four ZipNeRF scenes (paper/configs/smerf.yaml).
 
 Download and extract alameda, berlin, london and nyc of the undistorted Zip-NeRF scenes
 (https://smerf-3d.github.io, "Zip-NeRF (undistorted)"), so that <input>/<scene> holds images_2/ and sparse/0, then
 
-    python preprocess/smerf.py --input /path/to/zipnerf --output data/smerf
+    python paper/preprocess/smerf.py --input /path/to/zipnerf --output data/smerf
 
 Every collection becomes a scene <output>/<scene>__<level>__<collection>: 10 collections with minimal overlap
 and 5 each with low, medium and high overlap per scene. The collections are those of MP-SfM
-(preprocess/smerf_collections, lists of COLMAP image ids). The half-resolution images are linked, not copied.
+(paper/preprocess/smerf_collections, lists of COLMAP image ids). The half-resolution images are linked, not copied.
 """
 
 import argparse

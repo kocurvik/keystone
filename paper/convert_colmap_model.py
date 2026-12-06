@@ -3,8 +3,8 @@
 Expects <models>/<scene>/sparse/<k> and takes the model with the most registered images per scene.
 Images without a pose have no initial camera; the refinement registers them. Example:
 
-    python convert_colmap_model.py -c configs/eth3d.yaml --models /path/to/colmap --name colmap
-    python run_refinement.py -c configs/eth3d.yaml --model colmap
+    python paper/convert_colmap_model.py -c paper/configs/eth3d.yaml --models /path/to/colmap --name colmap
+    python paper/run_refinement.py -c paper/configs/eth3d.yaml --model colmap
 """
 
 import argparse
@@ -46,7 +46,7 @@ def read_model(scene, model):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. configs/eth3d.yaml")
+    parser.add_argument("-c", "--config", required=True, help="Dataset YAML, e.g. paper/configs/eth3d.yaml")
     parser.add_argument("--models", required=True, type=Path, help="Directory with <scene>/sparse/<k>")
     parser.add_argument("--name", required=True, help="Name of the initialization, used as --model afterwards")
     parser.add_argument("--calibrated", action="store_true",

@@ -67,7 +67,7 @@ keystone-models list                 # which models are installed
 All weights download on first use, except VGGT-Ω: request access on its
 [model page](https://huggingface.co/facebook/VGGT-Omega) and save `vggt_omega_1b_512.pt` in `checkpoints/`.
 The models and the matching need a GPU. The package refines on the GPU when there is one and on the CPU
-otherwise; the reproduction script `run_refinement.py` uses the CPU unless given `--device cuda`.
+otherwise; the reproduction script `paper/run_refinement.py` uses the CPU unless given `--device cuda`.
 
 ## Quick start
 
@@ -141,9 +141,11 @@ keystone --images path/to/images --init pi3x --output out --preset video
 
 ## Reproducing the paper
 
-The scripts in the repository root run the benchmarks of the paper with the package: `run_matching.py`,
-`run_ff.py`, `run_refinement.py`, `evaluate.py` and `reproduce.sh`, with the datasets, feed-forward model
-wrappers and metrics in `benchmark/` and one config per dataset in `configs/`.
+Everything for the paper's experiments is in `paper/`: the scripts `run_matching.py`, `run_ff.py`,
+`run_refinement.py`, `evaluate.py` and `reproduce.sh`, their helpers (datasets, result files, metrics) in
+`paper/benchmark/`, one config per dataset in `paper/configs/`, and the dataset scripts in `paper/preprocess/`.
+They need the clone of this repository with `pip install -e .` (see [Installation](#installation)). Run them
+from the repository root: the configs read the datasets from `data/` and write the results to `results/`.
 
 ### 1. Data
 
@@ -154,11 +156,11 @@ data/eth3d/<scene>/images/
 data/eth3d/<scene>/colmap_gt/
 ```
 
-The scripts in `preprocess/` build these folders from the public downloads. The header of each script
+The scripts in `paper/preprocess/` build these folders from the public downloads. The header of each script
 names the archives to download and the command to run, for example
 
 ```bash
-python preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3d
+python paper/preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3d
 ```
 
 | Dataset | Configs | Download | Script |
@@ -174,26 +176,26 @@ python preprocess/eth3d.py --input /path/to/eth3d_undistorted --output data/eth3
 ### 2. Run
 
 ```bash
-bash reproduce.sh eth3d pi3x pi3x_calib dvlt vggt_omega vggt_mu solv3r
+bash paper/reproduce.sh eth3d pi3x pi3x_calib dvlt vggt_omega vggt_mu solv3r
 ```
 
-runs all stages of one dataset (a config in `configs/`) for the given initializations and prints the
+runs all stages of one dataset (a config in `paper/configs/`) for the given initializations and prints the
 scores before and after the refinement. `pi3x_calib` is Pi3X conditioned on the ground-truth intrinsics,
 which the refinement then keeps fixed. The stages can also be run one by one; finished scenes are skipped.
 
 ```bash
-python run_matching.py   -c configs/eth3d.yaml                # LoMa matches, once per dataset
-python run_ff.py         -c configs/eth3d.yaml --model pi3x   # initial cameras
-python run_refinement.py -c configs/eth3d.yaml --model pi3x   # Keystone (--device cuda: on the GPU)
-python evaluate.py       -c configs/eth3d.yaml --model pi3x --refined   # without --refined: the initial cameras
+python paper/run_matching.py   -c paper/configs/eth3d.yaml                # LoMa matches, once per dataset
+python paper/run_ff.py         -c paper/configs/eth3d.yaml --model pi3x   # initial cameras
+python paper/run_refinement.py -c paper/configs/eth3d.yaml --model pi3x   # Keystone (--device cuda: on the GPU)
+python paper/evaluate.py       -c paper/configs/eth3d.yaml --model pi3x --refined  # without --refined: the initial cameras
 ```
 
 To refine the reconstructions of another method, convert its COLMAP models (`<models>/<scene>/sparse/<k>`)
 and use the chosen name as the model:
 
 ```bash
-python convert_colmap_model.py -c configs/eth3d.yaml --models /path/to/models --name colmap
-python run_refinement.py       -c configs/eth3d.yaml --model colmap
+python paper/convert_colmap_model.py -c paper/configs/eth3d.yaml --models /path/to/models --name colmap
+python paper/run_refinement.py       -c paper/configs/eth3d.yaml --model colmap
 ```
 
 ### 3. Expected results
@@ -244,7 +246,7 @@ them, and the initial scores count them as failures.
 
 #### CPU or GPU
 
-`run_refinement.py --device cuda` runs the same refinement in PyTorch. Below, the difference in pose AUC at
+`paper/run_refinement.py --device cuda` runs the same refinement in PyTorch. Below, the difference in pose AUC at
 the middle threshold (GPU − CPU; the gray band is ±0.5) and how many times faster the GPU is, from the
 refinement time summed over the scenes on 16 CPU cores and on one 40 GB A100:
 
@@ -322,12 +324,12 @@ link, the matching would cover all pairs of every video instead:
 ```bash
 mkdir -p results/aachen_seq_one_pass
 ln -s ../aachen_seq/aachen_seq_matches.h5 results/aachen_seq_one_pass/
-bash reproduce.sh aachen_seq_one_pass dvlt vggt_omega vggt_mu solv3r_streaming
+bash paper/reproduce.sh aachen_seq_one_pass dvlt vggt_omega vggt_mu solv3r_streaming
 ```
 
 ## Benchmark configs
 
-Each dataset has one YAML file in `configs/` (the options of the package are in [API.md](API.md#options-and-config-files)):
+Each dataset has one YAML file in `paper/configs/` (the options of the package are in [API.md](API.md#options-and-config-files)):
 
 | Key | Meaning |
 |---|---|
@@ -351,7 +353,7 @@ The results of a dataset are written to its `output` folder:
 | `<dataset>_<model>_refined.h5` | refined cameras |
 | `<dataset>_<model>_refined/<scene>/` | refined COLMAP model (cameras, images, points) |
 
-`benchmark/io.py` describes the HDF5 files.
+`paper/benchmark/io.py` describes the HDF5 files.
 
 ## How it works
 
@@ -386,7 +388,7 @@ weights of [Pi3X](https://github.com/yyfz/Pi3), [DVLT](https://github.com/nv-tla
 [VGGT-μ](https://github.com/davnords/vggt-mu) is released under the MIT license;
 [Solv3R](https://github.com/ubc-vision/solv3r)'s code is under Apache-2.0 and its weights under NVIDIA's
 non-commercial license. The SMERF image collections in
-`preprocess/smerf_collections` come from [MP-SfM](https://github.com/cvg/mpsfm) (Apache-2.0).
+`paper/preprocess/smerf_collections` come from [MP-SfM](https://github.com/cvg/mpsfm) (Apache-2.0).
 
 Keystone builds on [COLMAP](https://github.com/colmap/colmap), [PoseLib](https://github.com/PoseLib/PoseLib),
 [LoMa](https://github.com/davnords/LoMa) and [MegaLoc](https://github.com/gmberton/MegaLoc).

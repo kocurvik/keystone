@@ -1,9 +1,9 @@
-"""LaMAR: the iOS images of the map sessions of HGE and LIN (configs/lamar.yaml).
+"""LaMAR: the iOS images of the map sessions of HGE and LIN (paper/configs/lamar.yaml).
 
 Request the dataset (https://lamar.ethz.ch/lamar/) and download the benchmark release of the scenes, so that
 <input>/<scene>/sessions/map holds sensors.txt, trajectories.txt, images.txt and raw_data/, then
 
-    python preprocess/lamar.py --input /path/to/lamar/benchmark --output data/lamar
+    python paper/preprocess/lamar.py --input /path/to/lamar/benchmark --output data/lamar
 
 The images are copied unchanged to <output>/<scene>/images/<session>_<timestamp>.jpg; every map session is one
 recording, with its frames in time order. Each image has its own PINHOLE camera and the pose of the map

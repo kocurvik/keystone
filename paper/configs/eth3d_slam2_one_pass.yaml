@@ -1,4 +1,4 @@
-# ETH3D-SLAM with every video predicted in one pass (no chunks), refined with the matches of configs/eth3d_slam2.yaml.
+# ETH3D-SLAM with every video predicted in one pass (no chunks), refined with the matches of paper/configs/eth3d_slam2.yaml.
 # Link those matches first; without the link, run_matching.py would match all pairs of every video instead:
 #     mkdir -p results/eth3d_slam2_one_pass
 #     ln -s ../eth3d_slam2/eth3d_slam2_matches.h5 results/eth3d_slam2_one_pass/
