@@ -130,7 +130,7 @@ keystone --images path/to/images --init pi3x --output out --preset video
   intrinsics. See [Camera models](API.md#camera-models) and [refinement options](API.md#refinement-options).
 - **Distorted images** for feed-forward models: undistort with a known calibration, predict, and refine
   the original images. See [Distorted images](API.md#distorted-images).
-- **GPU refinement**: the rounds run on the GPU when there is one, 4 to 30 times faster than on the CPU
+- **GPU refinement**: the rounds run on the GPU when there is one, 2 to 40 times faster than on the CPU
   with nearly the same results. See [CPU or GPU](#cpu-or-gpu) and [GPU backend](API.md#gpu-backend).
 - **Config files** (YAML, TOML, JSON) and presets for photos and videos. See
   [Options and config files](API.md#options-and-config-files) and the [command line](API.md#command-line).
@@ -254,22 +254,18 @@ refinement time summed over the scenes on 16 CPU cores and on one 40 GB A100:
 
 | Dataset | AUC | Pi3X | DVLT | Time, Pi3X | Time, DVLT |
 |---|---|---|---|---|---|
-| ETH3D | @3° | 90.4 → 90.4 | 92.5 → 92.5 | 27 min → 6 min | 24 min → 6 min |
-| ETH3D distorted | @3° | 89.9 → 90.0 | 92.4 → 92.4 | 28 min → 6 min | 27 min → 5 min |
-| RD-Bench | @3° | 83.0 → 81.5 | 81.9 → 82.3 | 2 min → 28 s | 88 s → 27 s |
-| IMC2021, 5 images | @5° | 62.5 → 62.5 | 62.5 → 62.5 | 59 min → 35 min | 59 min → 35 min |
-| IMC2021, 10 images | @5° | 71.0 → 70.9 | 70.9 → 70.9 | 67 min → 26 min | 67 min → 26 min |
-| IMC2021, 25 images | @5° | 75.8 → 75.8 | 75.8 → 75.8 | 89 min → 32 min | 89 min → 31 min |
-| SMERF | @5° | 78.0 → 78.1 | 81.7 → 81.7 | 3.1 h → 32 min | 3.0 h → 29 min |
-| ETH3D-SLAM | @3° | 71.2 → 70.9 | 73.7 → 73.6 | 9.7 h → 2.1 h | 7.6 h → 2.0 h |
-| Aachen sequences | @10° | 84.3 → 85.5 | 84.8 → 86.9 | 5.3 h → 20 min | 7.0 h → 19 min |
-| Aachen DB | @10° | 43.8 → 43.5 | 35.7 → 34.2 | 5.5 h → 74 min | 5.9 h → 1.6 h |
+| ETH3D | @3° | 90.4 → 90.5 | 92.5 → 92.5 | 27 min → 3 min | 24 min → 3 min |
+| ETH3D distorted | @3° | 89.9 → 90.0 | 92.4 → 92.4 | 28 min → 3 min | 27 min → 3 min |
+| RD-Bench | @3° | 83.0 → 81.5 | 81.9 → 82.3 | 2 min → 15 s | 88 s → 15 s |
+| IMC2021, 5 images | @5° | 62.5 → 62.5 | 62.5 → 62.5 | 59 min → 33 min | 59 min → 32 min |
+| IMC2021, 10 images | @5° | 71.0 → 71.0 | 70.9 → 70.9 | 67 min → 18 min | 67 min → 18 min |
+| IMC2021, 25 images | @5° | 75.8 → 75.8 | 75.8 → 75.9 | 89 min → 19 min | 89 min → 19 min |
+| SMERF | @5° | 78.0 → 78.0 | 81.7 → 81.7 | 3.1 h → 17 min | 3.0 h → 16 min |
+| ETH3D-SLAM | @3° | 71.2 → 71.2 | 73.7 → 73.6 | 9.7 h → 70 min | 7.6 h → 68 min |
+| Aachen sequences | @10° | 84.3 → 84.8 | 84.8 → 87.1 | 5.3 h → 11 min | 7.0 h → 11 min |
+| Aachen DB | @10° | 43.8 → 43.8 | 35.7 → 34.5 | 5.5 h → 61 min | 5.9 h → 61 min |
 
 </details>
-
-These times are from before the speed-ups of 2026-12-06, which roughly halve the GPU times on large
-scenes with nearly the same results (Pi3X: ETH3D 6 → 3 min, SMERF 32 → 17 min, ETH3D-SLAM 2.1 h → 70 min, Aachen
-sequences 20 → 11 min, Aachen DB 74 → 61 min; see [GPU backend](API.md#gpu-backend)).
 
 The GPU version processes points in batches where COLMAP takes them one at a time, so the two are not
 identical. Bundle adjustment solves the reduced camera system densely as long as it fits in GPU
