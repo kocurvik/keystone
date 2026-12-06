@@ -9,7 +9,7 @@
 or in one call: keystone_sfm.reconstruct("images/", init="sparse/0", config="my.yaml"); init="pi3x" starts from Pi3X.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from keystone_sfm.camera_models import CAMERA_MODELS, convert_camera, undistort_image, undistort_images
 from keystone_sfm.cameras import Cameras
